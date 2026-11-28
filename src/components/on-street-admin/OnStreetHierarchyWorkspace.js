@@ -226,7 +226,8 @@ export default function OnStreetHierarchyWorkspace({ kind }) {
       </div>
 
       <div className="flex justify-end">
-        <Link href={config.newHref} className="inline-flex items-center gap-2 rounded-full bg-[var(--pf-color-onstreet-primary)] px-4 py-2 text-sm font-semibold text-white">
+        {/* Nueva área con el Proyecto ya filtrado (SOL-2026-11-28-001): llega preseleccionado. */}
+        <Link href={kind === "areas" && filters.parkingId ? `${config.newHref}?parkingId=${encodeURIComponent(filters.parkingId)}` : config.newHref} className="inline-flex items-center gap-2 rounded-full bg-[var(--pf-color-onstreet-primary)] px-4 py-2 text-sm font-semibold text-white">
           <Plus className="h-4 w-4" />{config.newLabel}
         </Link>
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-// Acceso directo (Root únicamente — ver ROOT_ONLY_PREFIXES en permissions.mjs)
+// Acceso directo (Root y administrador de empresa con On Street, SOL-2026-11-28-001)
 // para crear Áreas/Calles/Tramos sin recorrer manualmente la jerarquía
 // completa de /estacionamientos. No duplica formularios ni validación: solo
 // elige el estacionamiento On Street (y área/calle padre si corresponde) y
@@ -80,6 +80,14 @@ export default function OnStreetQuickCreate({ kind, initialParkingId = "", initi
   function continuar() {
     if (!parkingSeleccionado) return;
     if (kind === "area") {
+      // SOL-2026-11-28-001: OnStreetAreaCreate.js provee onReady y muestra el
+      // formulario dentro de /on-street-qr/areas/nueva. Sin onReady se
+      // conserva la redirección original a Off Street (que en el Portal
+      // Cliente exige el producto OFF_STREET).
+      if (onReady) {
+        onReady(parkingId);
+        return;
+      }
       router.push(`/estacionamientos/${parkingSeleccionado.code}/sectores/nuevo`);
       return;
     }
