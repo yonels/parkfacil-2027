@@ -2,7 +2,7 @@ import AppShell from "@/components/layout/AppShell";
 import PageHeader from "@/components/ui/PageHeader";
 import OnStreetQuickCreate from "@/components/on-street-admin/OnStreetQuickCreate";
 
-// Acceso directo (solo Root — ver ROOT_ONLY_PREFIXES en permissions.mjs)
+// Acceso directo (Root y administrador de empresa con On Street, SOL-2026-11-28-001)
 // para crear una nueva Área On Street sin recorrer manualmente
 // /estacionamientos → sectores. Reutiliza el formulario real existente
 // (StructureEntityForm, kind="sector") vía redirección.

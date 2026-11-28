@@ -95,15 +95,15 @@ test("Recaudación: navigationVisibleForRole oculta el ítem del menú para oper
   assert.equal(navigationVisibleForRole(item, admin), true);
 });
 
-test("accesos directos de creación On Street (área/calle/tramo) son exclusivos de Root", () => {
+test("creación On Street (área/calle/tramo): Root y company_admin con On Street; operator no (SOL-2026-11-28-001)", () => {
   assert.equal(canAccessPath({ portal: "root", role: "platform_admin" }, "/on-street-qr/areas/nueva"), true);
   assert.equal(canAccessPath({ portal: "root", role: "platform_admin" }, "/on-street-qr/calles/nueva"), true);
   assert.equal(canAccessPath({ portal: "root", role: "platform_admin" }, "/on-street-qr/tramos/nuevo"), true);
 
   const admin = { portal: "client", role: "company_admin", enabledProducts: ["OFF_STREET", "ON_STREET"] };
-  assert.equal(canAccessPath(admin, "/on-street-qr/areas/nueva"), false);
-  assert.equal(canAccessPath(admin, "/on-street-qr/calles/nueva"), false);
-  assert.equal(canAccessPath(admin, "/on-street-qr/tramos/nuevo"), false);
+  assert.equal(canAccessPath(admin, "/on-street-qr/areas/nueva"), true);
+  assert.equal(canAccessPath(admin, "/on-street-qr/calles/nueva"), true);
+  assert.equal(canAccessPath(admin, "/on-street-qr/tramos/nuevo"), true);
 
   const operator = { portal: "client", role: "operator", enabledProducts: ["ON_STREET"] };
   assert.equal(canAccessPath(operator, "/on-street-qr/areas/nueva"), false);
@@ -242,14 +242,14 @@ test("cupones: el ítem del menú está en el árbol Off Street y ya no en Admin
   assert.doesNotMatch(admin, /"\/cupones"/);
 });
 
-test("SOL-2026-11-28-001: company_admin abre listados y fichas de Áreas/Calles/Tramos de la pestaña Estructura", () => {
+test("SOL-2026-11-28-001: company_admin abre listados, fichas y creación de Áreas/Calles/Tramos de la pestaña Estructura", () => {
   const admin = { portal: "client", role: "company_admin", enabledProducts: ["ON_STREET"] };
   for (const path of ["/on-street-qr/areas", "/on-street-qr/calles", "/on-street-qr/tramos", "/on-street-qr/areas/abc", "/on-street-qr/calles/abc"]) {
     assert.equal(canAccessPath(admin, path), true, path);
   }
-  // Crear sigue siendo solo de Root.
+  // También crea (decisión del usuario, SOL-2026-11-28-001).
   for (const path of ["/on-street-qr/areas/nueva", "/on-street-qr/calles/nueva", "/on-street-qr/tramos/nuevo"]) {
-    assert.equal(canAccessPath(admin, path), false, path);
+    assert.equal(canAccessPath(admin, path), true, path);
   }
   // Operador y empresas sin On Street siguen sin acceso.
   assert.equal(canAccessPath({ portal: "client", role: "operator", enabledProducts: ["ON_STREET"] }, "/on-street-qr/areas"), false);

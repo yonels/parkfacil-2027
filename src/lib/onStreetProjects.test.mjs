@@ -42,13 +42,12 @@ test("Navegación: 'Proyectos On Street' conserva activePrefix hacia las rutas l
   assert.deepEqual(proyectos.activePrefix, ["/on-street-qr/proyectos", "/on-street-qr/ubicaciones", "/on-street-qr/crear"]);
 });
 
-// SOL-2026-11-28-001: ROOT_ONLY_PREFIXES reserva a Root solo las pantallas de
-// CREACIÓN (/on-street-qr/areas/nueva, calles/nueva, tramos/nuevo). Antes
-// bloqueaba los prefijos completos y el administrador de empresa recibía
-// «Acceso denegado» desde la pestaña Estructura de su propio Proyecto. Los
-// listados y fichas ya filtran por empresa en el servidor, así que
-// "Estructura" se ve para Root y para company_admin con On Street.
-test("Navegación: 'Estructura' (Áreas/Calles/Tramos) es visible para Root y para company_admin; las pantallas de creación siguen siendo solo de Root", () => {
+// SOL-2026-11-28-001: Áreas/Calles/Tramos (listados, fichas y creación) ya no
+// son exclusivas de Root. Antes ROOT_ONLY_PREFIXES bloqueaba los prefijos
+// completos y el administrador de empresa recibía «Acceso denegado» desde la
+// pestaña Estructura de su propio Proyecto. El servidor filtra por empresa,
+// así que "Estructura" se ve para Root y para company_admin con On Street.
+test("Navegación: 'Estructura' (Áreas/Calles/Tramos) es visible para Root y para company_admin con On Street", () => {
   const root = visibleOnStreetChildren(ROLES.PLATFORM_ADMIN, "root");
   const estructura = root.find((c) => c.label === "Estructura");
   assert.ok(estructura, "'Estructura' debe existir para Root");
