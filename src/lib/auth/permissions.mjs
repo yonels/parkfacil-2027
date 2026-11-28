@@ -139,13 +139,14 @@ const ROOT_ONLY_PREFIXES = [
   // 2026-08-29): administración exclusiva de Root, ver
   // /api/administracion/codigos-estacionamiento (requirePlatformAdmin).
   "/administracion",
-  // Accesos directos de creación de Área/Calle/Tramo On Street: crean
-  // estructura compartida entre empresas (parking_sectors/parking_streets/
-  // parking_street_segments), por lo que quedan reservados a Root, aunque
-  // el resto de /on-street-qr sí sea alcanzable por company_admin.
-  "/on-street-qr/areas",
-  "/on-street-qr/calles",
-  "/on-street-qr/tramos",
+  // Áreas/Calles/Tramos On Street (/on-street-qr/areas|calles|tramos, con sus
+  // pantallas de creación /nueva y /nuevo) ya NO son exclusivas de Root
+  // (SOL-2026-11-28-001, decisión del usuario): el administrador de empresa
+  // con On Street las lista, edita y crea para sus propios estacionamientos
+  // (COMPANY_ADMIN_PREFIXES incluye /on-street-qr, así que el operador sigue
+  // fuera). El aislamiento por empresa vive en el servidor: scopedParkings /
+  // assertOwnedParking en lectura y authorizeParkingRequest (PARKINGS_MANAGE
+  // + pertenencia del estacionamiento) en escritura.
   // Centro de Control SMS (SOL-2026-10-29-007): Resumen, Historial y Consumo
   // también los ve el administrador de empresa (solo su empresa, ver
   // COMPANY_ADMIN_PREFIXES); el resto es solo de Root.
