@@ -78,9 +78,11 @@ test("Creación de Calle sigue protegida por el mismo endpoint ya autorizado (PA
   assert.match(postRoute, /authorizeParkingRequest\(request, id, PERMISSIONS\.PARKINGS_MANAGE\)/);
   assert.match(postRoute, /export async function POST/);
   // El picker reutilizado (OnStreetQuickCreate) sigue siendo Root-only vía
-  // ROOT_ONLY_PREFIXES (/on-street-qr/areas|calles|tramos) -- sin cambios.
+  // ROOT_ONLY_PREFIXES: desde SOL-2026-11-28-001 se reservan solo las
+  // pantallas de creación (/on-street-qr/areas/nueva, calles/nueva,
+  // tramos/nuevo); los listados y fichas quedan para company_admin.
   const permissions = await source("../lib/auth/permissions.mjs");
-  assert.match(permissions, /"\/on-street-qr\/calles"/);
+  assert.match(permissions, /"\/on-street-qr\/calles\/nueva"/);
 });
 
 // onReady es retrocompatible: kind="area"/"segment" y kind="street" sin el

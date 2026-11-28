@@ -241,3 +241,17 @@ test("cupones: el ítem del menú está en el árbol Off Street y ya no en Admin
   assert.doesNotMatch(admin, /href: "\/cupones"/);
   assert.doesNotMatch(admin, /"\/cupones"/);
 });
+
+test("SOL-2026-11-28-001: company_admin abre listados y fichas de Áreas/Calles/Tramos de la pestaña Estructura", () => {
+  const admin = { portal: "client", role: "company_admin", enabledProducts: ["ON_STREET"] };
+  for (const path of ["/on-street-qr/areas", "/on-street-qr/calles", "/on-street-qr/tramos", "/on-street-qr/areas/abc", "/on-street-qr/calles/abc"]) {
+    assert.equal(canAccessPath(admin, path), true, path);
+  }
+  // Crear sigue siendo solo de Root.
+  for (const path of ["/on-street-qr/areas/nueva", "/on-street-qr/calles/nueva", "/on-street-qr/tramos/nuevo"]) {
+    assert.equal(canAccessPath(admin, path), false, path);
+  }
+  // Operador y empresas sin On Street siguen sin acceso.
+  assert.equal(canAccessPath({ portal: "client", role: "operator", enabledProducts: ["ON_STREET"] }, "/on-street-qr/areas"), false);
+  assert.equal(canAccessPath({ portal: "client", role: "company_admin", enabledProducts: ["OFF_STREET"] }, "/on-street-qr/areas"), false);
+});

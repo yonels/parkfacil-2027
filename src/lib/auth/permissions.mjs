@@ -143,9 +143,15 @@ const ROOT_ONLY_PREFIXES = [
   // estructura compartida entre empresas (parking_sectors/parking_streets/
   // parking_street_segments), por lo que quedan reservados a Root, aunque
   // el resto de /on-street-qr sí sea alcanzable por company_admin.
-  "/on-street-qr/areas",
-  "/on-street-qr/calles",
-  "/on-street-qr/tramos",
+  // SOL-2026-11-28-001: antes se bloqueaban los prefijos completos
+  // (/on-street-qr/areas, /calles, /tramos), lo que también negaba los
+  // listados y fichas que la pestaña Estructura del Proyecto ofrece al
+  // administrador de empresa («Acceso denegado» en producción). Solo se
+  // reservan las pantallas de creación; los listados y fichas ya filtran
+  // por empresa en el servidor (scopedParkings / assertOwnedParking).
+  "/on-street-qr/areas/nueva",
+  "/on-street-qr/calles/nueva",
+  "/on-street-qr/tramos/nuevo",
   // Centro de Control SMS (SOL-2026-10-29-007): Resumen, Historial y Consumo
   // también los ve el administrador de empresa (solo su empresa, ver
   // COMPANY_ADMIN_PREFIXES); el resto es solo de Root.

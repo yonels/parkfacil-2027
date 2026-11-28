@@ -14,12 +14,14 @@ import { ArrowLeft, Pencil } from "lucide-react";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
 import AppShell from "@/components/layout/AppShell";
 import StructureEntityForm from "@/components/estacionamientos/StructureEntityForm";
+import useIsPlatformAdmin from "./useIsPlatformAdmin";
 
 const dt = (v) => (v ? new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short" }).format(new Date(v)) : "—");
 const ESTADO_LABEL = { ACTIVE: "Activo", INACTIVE: "Inactivo", MAINTENANCE: "En mantenimiento" };
 
 export default function OnStreetAreaDetail({ id }) {
   const router = useRouter();
+  const isPlatformAdmin = useIsPlatformAdmin();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -106,12 +108,15 @@ export default function OnStreetAreaDetail({ id }) {
       <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-[#041E42]">Calles del área</h2>
-          <Link
-            href={`/on-street-qr/calles/nueva?parkingId=${encodeURIComponent(parking.id)}&areaId=${encodeURIComponent(id)}`}
-            className="rounded-full bg-[var(--pf-color-onstreet-primary)] px-4 py-2 text-sm font-semibold text-white"
-          >
-            + Nueva calle
-          </Link>
+          {/* Crear calle: solo Root (SOL-2026-11-28-001). */}
+          {isPlatformAdmin ? (
+            <Link
+              href={`/on-street-qr/calles/nueva?parkingId=${encodeURIComponent(parking.id)}&areaId=${encodeURIComponent(id)}`}
+              className="rounded-full bg-[var(--pf-color-onstreet-primary)] px-4 py-2 text-sm font-semibold text-white"
+            >
+              + Nueva calle
+            </Link>
+          ) : null}
         </div>
         {streets.length === 0 ? (
           <p className="mt-4 text-sm text-slate-500">Esta área todavía no tiene calles registradas.</p>

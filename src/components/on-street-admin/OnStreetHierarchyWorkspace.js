@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Plus } from "lucide-react";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
+import useIsPlatformAdmin from "./useIsPlatformAdmin";
 import ParkFacilDataGrid from "@/components/ui/ParkFacilDataGrid";
 
 const dt = (v) => (v ? new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short" }).format(new Date(v)) : "—");
@@ -94,6 +95,7 @@ export default function OnStreetHierarchyWorkspace({ kind }) {
   const router = useRouter();
   const config = KIND_CONFIG[kind];
 
+  const isPlatformAdmin = useIsPlatformAdmin();
   const [companies, setCompanies] = useState([]);
   const [rows, setRows] = useState([]);
   const [options, setOptions] = useState({});
@@ -225,11 +227,14 @@ export default function OnStreetHierarchyWorkspace({ kind }) {
         ) : null}
       </div>
 
-      <div className="flex justify-end">
-        <Link href={config.newHref} className="inline-flex items-center gap-2 rounded-full bg-[var(--pf-color-onstreet-primary)] px-4 py-2 text-sm font-semibold text-white">
-          <Plus className="h-4 w-4" />{config.newLabel}
-        </Link>
-      </div>
+      {/* Crear Área/Calle/Tramo: solo Root (SOL-2026-11-28-001). */}
+      {isPlatformAdmin ? (
+        <div className="flex justify-end">
+          <Link href={config.newHref} className="inline-flex items-center gap-2 rounded-full bg-[var(--pf-color-onstreet-primary)] px-4 py-2 text-sm font-semibold text-white">
+            <Plus className="h-4 w-4" />{config.newLabel}
+          </Link>
+        </div>
+      ) : null}
 
       {error ? <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{error}</p> : null}
 
