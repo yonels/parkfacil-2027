@@ -13,10 +13,31 @@ export function requireParkingChildRow(context, row) {
   return row;
 }
 
-export function requireAssignedOperator(context, member, assigned) {
-  const companyAllowed = context?.role === ROLES.PLATFORM_ADMIN || member?.company_id === context?.companyId;
+// Empresa dueña del estacionamiento (fila mapeada o fila cruda).
+export function parkingCompanyId(parking) {
+  return parking?.companyId ?? parking?.company_id ?? null;
+}
+
+// Root (platform_admin) no tiene empresa propia: el operador o supervisor de un
+// turno o asignación debe ser de la empresa del estacionamiento (SOL-2026-12-14-001).
+function memberCompanyAllowed(context, member, ownerCompanyId) {
+  if (ownerCompanyId && member?.company_id !== ownerCompanyId) return false;
+  return context?.role === ROLES.PLATFORM_ADMIN || member?.company_id === context?.companyId;
+}
+
+export function requireAssignedOperator(context, member, assigned, ownerCompanyId = null) {
+  const companyAllowed = memberCompanyAllowed(context, member, ownerCompanyId);
   if (!member || member.status !== "active" || member.role !== ROLES.OPERATOR || !companyAllowed || !assigned) {
     throw new AuthorizationError("RESOURCE_NOT_FOUND", 404, "No se encontró el operador solicitado.", context || null);
   }
   return member;
+}
+
+// Supervisor: administrador activo de la empresa del estacionamiento. Devuelve
+// true si basta con eso; false si hay que validarlo como operador asignado.
+export function supervisorIsCompanyAdmin(context, member, ownerCompanyId = null) {
+  if (!member || member.status !== "active" || !memberCompanyAllowed(context, member, ownerCompanyId)) {
+    throw new AuthorizationError("RESOURCE_NOT_FOUND", 404, "No se encontró el supervisor solicitado.", context || null);
+  }
+  return member.role === ROLES.COMPANY_ADMIN;
 }

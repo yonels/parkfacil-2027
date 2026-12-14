@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { offStreetShiftParkings, pickShiftParking, shiftEditStatusOptions, shiftEditViolation, shiftStatusOptionsForParking } from "./turnosParkingCore.mjs";
+import { offStreetShiftParkings, pickShiftParking, shiftEditStatusOptions, shiftEditViolation, shiftOperatorOptions, shiftStatusOptionsForParking, shiftSupervisorOptions } from "./turnosParkingCore.mjs";
 
 // Caso real ParkFacil Operaciones (2026-10-29): AAA es On Street y salía primero.
 const parkings = [
@@ -58,4 +58,33 @@ test("shiftStatusOptionsForParking: sin activar no ofrece Abierto; activo, sin c
   assert.deepEqual(shiftStatusOptionsForParking("OPEN", false), ["OPEN"]);
   assert.deepEqual(shiftStatusOptionsForParking(null, true), ["PROGRAMMED", "OPEN"]);
   assert.deepEqual(shiftStatusOptionsForParking("PROGRAMMED", true), ["PROGRAMMED", "OPEN", "CANCELLED"]);
+});
+
+// SOL-2026-12-14-001: en Root /api/usuarios trae todas las empresas y roles.
+const ramis = { id: "p-ramis", code: "PF-003", companyId: "emp-ramis", type: "OFF_STREET" };
+const people = [
+  { id: "op-ramis", nombreCompleto: "Operador Ramis", empresaId: "emp-ramis", perfilPrincipal: "operator", estado: "active", estacionamientos: ["p-ramis"] },
+  { id: "op-ramis-otro", nombreCompleto: "Operador otro recinto", empresaId: "emp-ramis", perfilPrincipal: "operator", estado: "active", estacionamientos: ["p-otro"] },
+  { id: "op-ramis-inactivo", nombreCompleto: "Operador inactivo", empresaId: "emp-ramis", perfilPrincipal: "operator", estado: "inactive", estacionamientos: ["p-ramis"] },
+  { id: "adm-ramis", nombreCompleto: "Admin Ramis", empresaId: "emp-ramis", perfilPrincipal: "company_admin", estado: "active", estacionamientos: [] },
+  { id: "insp-ramis", nombreCompleto: "Inspector Ramis", empresaId: "emp-ramis", perfilPrincipal: "inspector", estado: "active", estacionamientos: [] },
+  { id: "op-otra", nombreCompleto: "Operador otra empresa", empresaId: "emp-001", perfilPrincipal: "operator", estado: "active", estacionamientos: ["p-ramis"] },
+  { id: "adm-otra", nombreCompleto: "Admin otra empresa", empresaId: "emp-001", perfilPrincipal: "company_admin", estado: "active", estacionamientos: [] },
+];
+
+test("Operador: solo operadores activos de la empresa asignados al estacionamiento", () => {
+  assert.deepEqual(shiftOperatorOptions(people, ramis).map((user) => user.id), ["op-ramis"]);
+});
+
+test("Supervisor: administradores activos de la empresa y sus operadores asignados", () => {
+  assert.deepEqual(shiftSupervisorOptions(people, ramis).map((user) => user.id), ["adm-ramis", "op-ramis"]);
+});
+
+test("al editar se conserva el valor ya guardado aunque no cumpla el filtro", () => {
+  assert.deepEqual(shiftOperatorOptions(people, ramis, ["op-ramis-otro"]).map((user) => user.id), ["op-ramis-otro", "op-ramis"]);
+  assert.deepEqual(shiftSupervisorOptions(people, ramis, [null]).map((user) => user.id), ["adm-ramis", "op-ramis"]);
+});
+
+test("sin lista de usuarios no falla", () => {
+  assert.deepEqual(shiftOperatorOptions(undefined, ramis), []);
 });

@@ -45,3 +45,32 @@ export function shiftEditViolation(current, input) {
   }
   return null;
 }
+
+// Listas «Operador» y «Supervisor» del formulario de turnos (SOL-2026-12-14-001).
+// `users` viene de GET /api/usuarios, que en Root trae todas las empresas y roles.
+// Operador: operador activo de la empresa del estacionamiento con acceso a él.
+// Supervisor: además, administradores activos de esa empresa.
+// `keepIds`: valores ya guardados en el turno que se edita; se conservan aunque
+// hoy no cumplan el filtro, para no perderlos en la pantalla.
+function shiftPeopleBase(users, parking) {
+  const companyId = parking?.companyId ?? parking?.company_id ?? null;
+  return (Array.isArray(users) ? users : []).filter((user) => user?.estado === "active" && (!companyId || user.empresaId === companyId));
+}
+
+function isAssignedOperator(user, parking) {
+  return user.perfilPrincipal === "operator" && Array.isArray(user.estacionamientos) && user.estacionamientos.includes(parking?.id);
+}
+
+function withKept(list, users, keepIds) {
+  const ids = new Set(list.map((user) => user.id));
+  const kept = (Array.isArray(users) ? users : []).filter((user) => keepIds.includes(user?.id) && !ids.has(user.id));
+  return [...list, ...kept].sort((a, b) => String(a.nombreCompleto || "").localeCompare(String(b.nombreCompleto || ""), "es"));
+}
+
+export function shiftOperatorOptions(users, parking, keepIds = []) {
+  return withKept(shiftPeopleBase(users, parking).filter((user) => isAssignedOperator(user, parking)), users, keepIds.filter(Boolean));
+}
+
+export function shiftSupervisorOptions(users, parking, keepIds = []) {
+  return withKept(shiftPeopleBase(users, parking).filter((user) => user.perfilPrincipal === "company_admin" || isAssignedOperator(user, parking)), users, keepIds.filter(Boolean));
+}
