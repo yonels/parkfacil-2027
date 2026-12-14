@@ -3,7 +3,7 @@ import { getSupabaseAdminClient } from "@/lib/supabaseServer";
 import { authorizeApiRequest, authorizationErrorResponse } from "@/lib/auth/apiAuthorization";
 import { AuthorizationError } from "@/lib/auth/contextCore.mjs";
 import { requirePermission, requireProduct } from "@/lib/auth/apiAuthorizationCore.mjs";
-import { parkingQueryScope, requireAssignedOperator, requireParkingChildRow } from "@/lib/auth/parkingAuthorizationCore.mjs";
+import { parkingCompanyId, parkingQueryScope, requireAssignedOperator, requireParkingChildRow, supervisorIsCompanyAdmin } from "@/lib/auth/parkingAuthorizationCore.mjs";
 import { PRODUCTS, ROLES } from "@/lib/auth/permissions.mjs";
 import { getParking } from "@/lib/estacionamientosRepository";
 
@@ -52,7 +52,7 @@ export async function requireOperatorForParking(db, context, parking, userId) {
   ]);
   if (memberResult.error) throw memberResult.error;
   if (accessResult.error) throw accessResult.error;
-  return requireAssignedOperator(context, memberResult.data, accessResult.data);
+  return requireAssignedOperator(context, memberResult.data, accessResult.data, parkingCompanyId(parking));
 }
 
 export async function requireSupervisorForParking(db, context, parking, userId) {
@@ -60,9 +60,7 @@ export async function requireSupervisorForParking(db, context, parking, userId) 
   const memberResult = await db.from("company_members").select("user_id,company_id,role,status").eq("user_id", userId).maybeSingle();
   if (memberResult.error) throw memberResult.error;
   const member = memberResult.data;
-  const companyAllowed = context?.role === ROLES.PLATFORM_ADMIN || member?.company_id === context?.companyId;
-  if (!member || member.status !== "active" || !companyAllowed) throw new AuthorizationError("RESOURCE_NOT_FOUND", 404, "No se encontró el supervisor solicitado.", context);
-  if (member.role === ROLES.COMPANY_ADMIN) return member;
+  if (supervisorIsCompanyAdmin(context, member, parkingCompanyId(parking))) return member;
   return requireOperatorForParking(db, context, parking, userId);
 }
 

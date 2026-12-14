@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parkingQueryScope, requireAssignedOperator, requireParkingChildRow } from "./parkingAuthorizationCore.mjs";
+import { parkingCompanyId, parkingQueryScope, requireAssignedOperator, requireParkingChildRow, supervisorIsCompanyAdmin } from "./parkingAuthorizationCore.mjs";
 import { requirePermission } from "./apiAuthorizationCore.mjs";
 import { PERMISSIONS } from "./permissions.mjs";
 
@@ -43,4 +43,32 @@ test("solo permite asignar operadores activos de la empresa y parking", () => {
   assert.equal(requireAssignedOperator(adminA, member, { parking_id: "parking-a" }), member);
   assert.throws(() => requireAssignedOperator(adminA, { ...member, company_id: "company-b" }, { parking_id: "parking-a" }), (error) => error.status === 404);
   assert.throws(() => requireAssignedOperator(adminA, member, null), (error) => error.status === 404);
+});
+
+// SOL-2026-12-14-001: Root no tiene empresa; el operador/supervisor debe ser de la empresa del estacionamiento.
+const rootAdmin = { role: "platform_admin", portal: "root", companyId: null };
+
+test("parkingCompanyId lee fila mapeada o cruda", () => {
+  assert.equal(parkingCompanyId({ companyId: "company-a" }), "company-a");
+  assert.equal(parkingCompanyId({ company_id: "company-b" }), "company-b");
+  assert.equal(parkingCompanyId(null), null);
+});
+
+test("Root: el operador debe ser de la empresa del estacionamiento", () => {
+  const member = { user_id: "operator-a", company_id: "company-a", role: "operator", status: "active" };
+  assert.equal(requireAssignedOperator(rootAdmin, member, { parking_id: "parking-a" }, "company-a"), member);
+  assert.throws(() => requireAssignedOperator(rootAdmin, { ...member, company_id: "company-b" }, { parking_id: "parking-a" }, "company-a"), (error) => error.status === 404);
+});
+
+test("Root: un administrador de otra empresa no puede ser supervisor", () => {
+  const admin = { user_id: "admin-a", company_id: "company-a", role: "company_admin", status: "active" };
+  assert.equal(supervisorIsCompanyAdmin(rootAdmin, admin, "company-a"), true);
+  assert.throws(() => supervisorIsCompanyAdmin(rootAdmin, { ...admin, company_id: "company-b" }, "company-a"), (error) => error.status === 404);
+  assert.throws(() => supervisorIsCompanyAdmin(rootAdmin, { ...admin, status: "inactive" }, "company-a"), (error) => error.status === 404);
+  assert.equal(supervisorIsCompanyAdmin(rootAdmin, { ...admin, role: "operator" }, "company-a"), false);
+});
+
+test("administrador de empresa: no acepta supervisor de otra empresa", () => {
+  const admin = { user_id: "admin-b", company_id: "company-b", role: "company_admin", status: "active" };
+  assert.throws(() => supervisorIsCompanyAdmin(adminA, admin, "company-a"), (error) => error.status === 404);
 });
