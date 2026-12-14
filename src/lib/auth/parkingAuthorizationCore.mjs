@@ -25,6 +25,13 @@ function memberCompanyAllowed(context, member, ownerCompanyId) {
   return context?.role === ROLES.PLATFORM_ADMIN || member?.company_id === context?.companyId;
 }
 
+// Off Street: el operador puede trabajar en cualquier Off Street de su empresa
+// (igual que el POS, SOL-2026-10-10-001); la asignación al estacionamiento solo
+// se exige en los demás tipos (SOL-2026-12-14-001).
+export function parkingRequiresOperatorAccess(parking) {
+  return parking?.type !== "OFF_STREET";
+}
+
 export function requireAssignedOperator(context, member, assigned, ownerCompanyId = null) {
   const companyAllowed = memberCompanyAllowed(context, member, ownerCompanyId);
   if (!member || member.status !== "active" || member.role !== ROLES.OPERATOR || !companyAllowed || !assigned) {

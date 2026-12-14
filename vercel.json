@@ -15,6 +15,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feature/turnos-offstreet-empresa": false,
       "feature/arbol-usuarios-clave": false,
       "feature/estacionamientos-arbol-usuarios": false,
       "feature/turnos-lista-operadores": false,

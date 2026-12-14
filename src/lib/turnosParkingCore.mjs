@@ -48,7 +48,10 @@ export function shiftEditViolation(current, input) {
 
 // Listas «Operador» y «Supervisor» del formulario de turnos (SOL-2026-12-14-001).
 // `users` viene de GET /api/usuarios, que en Root trae todas las empresas y roles.
-// Operador: operador activo de la empresa del estacionamiento con acceso a él.
+// Operador: operador activo de la empresa del estacionamiento. En Off Street
+// basta con eso, igual que en el POS, que deja elegir cualquier Off Street de
+// la empresa (SOL-2026-10-10-001, alineado en SOL-2026-12-14-001); en otro
+// tipo debe además tener acceso a ese estacionamiento.
 // Supervisor: además, administradores activos de esa empresa.
 // `keepIds`: valores ya guardados en el turno que se edita; se conservan aunque
 // hoy no cumplan el filtro, para no perderlos en la pantalla.
@@ -58,7 +61,9 @@ function shiftPeopleBase(users, parking) {
 }
 
 function isAssignedOperator(user, parking) {
-  return user.perfilPrincipal === "operator" && Array.isArray(user.estacionamientos) && user.estacionamientos.includes(parking?.id);
+  if (user.perfilPrincipal !== "operator") return false;
+  if (parking?.type === "OFF_STREET") return true;
+  return Array.isArray(user.estacionamientos) && user.estacionamientos.includes(parking?.id);
 }
 
 function withKept(list, users, keepIds) {
