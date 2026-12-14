@@ -20,11 +20,12 @@ export default function EstacionamientosAdminClient({ initialParkings = [], init
   // Administradores y operadores por empresa (SOL-2026-12-14-002). null = sin
   // permiso para administrar usuarios o aún sin cargar: no se muestran.
   const [people, setPeople] = useState(null);
+  const [canManageCredentials, setCanManageCredentials] = useState(false);
   useEffect(() => {
     let active = true;
     authenticatedFetch("/api/usuarios", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
-      .then((body) => { if (active && Array.isArray(body?.data)) setPeople(body.data); })
+      .then((body) => { if (active && Array.isArray(body?.data)) { setPeople(body.data); setCanManageCredentials(Boolean(body.canManageCredentials)); } })
       .catch(() => {});
     return () => { active = false; };
   }, []);
@@ -81,7 +82,7 @@ export default function EstacionamientosAdminClient({ initialParkings = [], init
         <Filter label="Empresa" value={filters.empresa} onChange={(value) => setFilter("empresa", value)} entries={companies} />
         <button onClick={clearFilters} className="inline-flex items-center justify-center gap-1 rounded-full border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:text-[#3150D8]"><X className="h-4 w-4" /> Limpiar</button>
       </div>
-      <EstacionamientosAdminTable results={results} companies={companyRecords} people={people} allParkings={parkings} onPersonSaved={upsertPerson} />
+      <EstacionamientosAdminTable results={results} companies={companyRecords} people={people} allParkings={parkings} onPersonSaved={upsertPerson} canManageCredentials={canManageCredentials} />
       {loading ? <p role="status" className="mt-3 text-xs text-slate-500">Sincronizando información en segundo plano...</p> : null}
       {loadError ? <p role="status" className="mt-3 text-xs text-amber-700">{loadError}</p> : null}
     </section>
