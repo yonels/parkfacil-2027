@@ -15,6 +15,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feature/estacionamientos-arbol-usuarios": false,
       "feature/turnos-lista-operadores": false,
       "fix/inspector-copia-sms-impresion": false,
       "feature/inspectores-por-cliente": false,
