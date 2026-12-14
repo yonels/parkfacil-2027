@@ -3,7 +3,7 @@ import { getSupabaseAdminClient } from "@/lib/supabaseServer";
 import { authorizeApiRequest, authorizationErrorResponse } from "@/lib/auth/apiAuthorization";
 import { AuthorizationError } from "@/lib/auth/contextCore.mjs";
 import { requirePermission, requireProduct } from "@/lib/auth/apiAuthorizationCore.mjs";
-import { parkingCompanyId, parkingQueryScope, requireAssignedOperator, requireParkingChildRow, supervisorIsCompanyAdmin } from "@/lib/auth/parkingAuthorizationCore.mjs";
+import { parkingCompanyId, parkingQueryScope, parkingRequiresOperatorAccess, requireAssignedOperator, requireParkingChildRow, supervisorIsCompanyAdmin } from "@/lib/auth/parkingAuthorizationCore.mjs";
 import { PRODUCTS, ROLES } from "@/lib/auth/permissions.mjs";
 import { getParking } from "@/lib/estacionamientosRepository";
 
@@ -52,7 +52,8 @@ export async function requireOperatorForParking(db, context, parking, userId) {
   ]);
   if (memberResult.error) throw memberResult.error;
   if (accessResult.error) throw accessResult.error;
-  return requireAssignedOperator(context, memberResult.data, accessResult.data, parkingCompanyId(parking));
+  const assigned = accessResult.data || (parkingRequiresOperatorAccess(parking) ? null : { parking_id: parking.id, company_wide: true });
+  return requireAssignedOperator(context, memberResult.data, assigned, parkingCompanyId(parking));
 }
 
 export async function requireSupervisorForParking(db, context, parking, userId) {

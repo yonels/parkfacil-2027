@@ -72,17 +72,23 @@ const people = [
   { id: "adm-otra", nombreCompleto: "Admin otra empresa", empresaId: "emp-001", perfilPrincipal: "company_admin", estado: "active", estacionamientos: [] },
 ];
 
-test("Operador: solo operadores activos de la empresa asignados al estacionamiento", () => {
-  assert.deepEqual(shiftOperatorOptions(people, ramis).map((user) => user.id), ["op-ramis"]);
+test("Off Street: operadores activos de la empresa, con o sin asignación (igual que el POS)", () => {
+  assert.deepEqual(shiftOperatorOptions(people, ramis).map((user) => user.id), ["op-ramis-otro", "op-ramis"]);
 });
 
-test("Supervisor: administradores activos de la empresa y sus operadores asignados", () => {
-  assert.deepEqual(shiftSupervisorOptions(people, ramis).map((user) => user.id), ["adm-ramis", "op-ramis"]);
+test("Off Street: supervisor = administradores activos de la empresa y sus operadores activos", () => {
+  assert.deepEqual(shiftSupervisorOptions(people, ramis).map((user) => user.id), ["adm-ramis", "op-ramis-otro", "op-ramis"]);
+});
+
+test("otro tipo de estacionamiento: el operador debe tener acceso a él", () => {
+  const onStreet = { ...ramis, type: "ON_STREET" };
+  assert.deepEqual(shiftOperatorOptions(people, onStreet).map((user) => user.id), ["op-ramis"]);
+  assert.deepEqual(shiftSupervisorOptions(people, onStreet).map((user) => user.id), ["adm-ramis", "op-ramis"]);
 });
 
 test("al editar se conserva el valor ya guardado aunque no cumpla el filtro", () => {
-  assert.deepEqual(shiftOperatorOptions(people, ramis, ["op-ramis-otro"]).map((user) => user.id), ["op-ramis-otro", "op-ramis"]);
-  assert.deepEqual(shiftSupervisorOptions(people, ramis, [null]).map((user) => user.id), ["adm-ramis", "op-ramis"]);
+  assert.deepEqual(shiftOperatorOptions(people, ramis, ["op-ramis-inactivo"]).map((user) => user.id), ["op-ramis-inactivo", "op-ramis-otro", "op-ramis"]);
+  assert.deepEqual(shiftSupervisorOptions(people, ramis, [null]).map((user) => user.id), ["adm-ramis", "op-ramis-otro", "op-ramis"]);
 });
 
 test("sin lista de usuarios no falla", () => {

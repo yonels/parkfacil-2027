@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parkingCompanyId, parkingQueryScope, requireAssignedOperator, requireParkingChildRow, supervisorIsCompanyAdmin } from "./parkingAuthorizationCore.mjs";
+import { parkingCompanyId, parkingQueryScope, parkingRequiresOperatorAccess, requireAssignedOperator, requireParkingChildRow, supervisorIsCompanyAdmin } from "./parkingAuthorizationCore.mjs";
 import { requirePermission } from "./apiAuthorizationCore.mjs";
 import { PERMISSIONS } from "./permissions.mjs";
 
@@ -71,4 +71,10 @@ test("Root: un administrador de otra empresa no puede ser supervisor", () => {
 test("administrador de empresa: no acepta supervisor de otra empresa", () => {
   const admin = { user_id: "admin-b", company_id: "company-b", role: "company_admin", status: "active" };
   assert.throws(() => supervisorIsCompanyAdmin(adminA, admin, "company-a"), (error) => error.status === 404);
+});
+
+test("Off Street no exige asignación del operador al estacionamiento; los demás tipos sí", () => {
+  assert.equal(parkingRequiresOperatorAccess({ type: "OFF_STREET" }), false);
+  assert.equal(parkingRequiresOperatorAccess({ type: "ON_STREET" }), true);
+  assert.equal(parkingRequiresOperatorAccess(null), true);
 });
