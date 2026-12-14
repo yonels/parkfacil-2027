@@ -2,20 +2,21 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, Copy, Eye, Pencil, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Eye, KeyRound, Pencil, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
 import { apiErrorMessage, createPersonPayload, displayAccess, draftFromUser, emptyPersonDraft, PEOPLE_ROLES, updatePersonPayload, validatePersonDraft } from "@/lib/companyPeopleCore.mjs";
 
 // Ramas «Administradores» y «Operadores» de una empresa en Estacionamientos,
 // con Crear, Ver y Modificar (SOL-2026-12-14-002). No hay eliminar: el acceso
-// se quita con estado Inactivo, igual que en Usuarios.
+// se quita con estado Inactivo, igual que en Usuarios. «Clave» genera una clave
+// temporal con POST /api/usuarios/[id]/credencial (la anterior deja de servir).
 
 const ESTADOS = { active: "Activo", pending: "Pendiente", inactive: "Inactivo" };
 const ESTADO_TONE = { active: "bg-emerald-50 text-emerald-700", pending: "bg-amber-50 text-amber-800", inactive: "bg-rose-50 text-rose-700" };
 const ROLE_LABEL = { [PEOPLE_ROLES.ADMIN]: "Administrador de empresa", [PEOPLE_ROLES.OPERATOR]: "Operador POS" };
 const inputClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-[#3150D8]";
 
-export default function CompanyPeopleTree({ company, people, companyParkings = [], onSaved }) {
+export default function CompanyPeopleTree({ company, people, companyParkings = [], onSaved, canManageCredentials = false }) {
   const [open, setOpen] = useState({ [PEOPLE_ROLES.ADMIN]: true, [PEOPLE_ROLES.OPERATOR]: true });
   const [panel, setPanel] = useState(null);
   const parkingIds = companyParkings.map((parking) => parking.id);
@@ -52,6 +53,18 @@ export default function CompanyPeopleTree({ company, people, companyParkings = [
       if (saved?.id) onSaved?.(saved);
       if (panel.mode === "create") setPanel((current) => ({ ...current, mode: "created", saving: false, user: saved, credential: body.credential || null }));
       else setPanel((current) => ({ ...current, mode: "view", saving: false, user: saved || current.user, draft: draftFromUser(saved || current.user), notice: "Cambios guardados." }));
+    } catch (error) {
+      setPanel((current) => ({ ...current, saving: false, error: error.message }));
+    }
+  };
+
+  const generateKey = async () => {
+    setPanel((current) => ({ ...current, saving: true, error: "" }));
+    try {
+      const response = await authenticatedFetch(`/api/usuarios/${panel.user.id}/credencial`, { method: "POST" });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(apiErrorMessage(body, "No fue posible generar la clave temporal."));
+      setPanel((current) => ({ ...current, mode: "credential", saving: false, revealed: false, credential: body.data || null, notice: body.data?.warning || "" }));
     } catch (error) {
       setPanel((current) => ({ ...current, saving: false, error: error.message }));
     }
@@ -101,6 +114,7 @@ export default function CompanyPeopleTree({ company, people, companyParkings = [
                       <div className="flex gap-2">
                         <button type="button" onClick={() => openPanel("view", role, user)} className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold"><Eye className="h-3.5 w-3.5" /> Ver</button>
                         <button type="button" onClick={() => openPanel("edit", role, user)} className="inline-flex items-center gap-1 rounded-full bg-[#F5F9FF] px-3 py-1.5 text-xs font-semibold text-[#3150D8]"><Pencil className="h-3.5 w-3.5" /> Modificar</button>
+                        {canManageCredentials ? <button type="button" onClick={() => openPanel("confirmKey", role, user)} className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800"><KeyRound className="h-3.5 w-3.5" /> Clave</button> : null}
                       </div>
                     </td>
                   </tr>
@@ -116,7 +130,17 @@ export default function CompanyPeopleTree({ company, people, companyParkings = [
 
   const renderPanel = () => {
     const { mode, role, user, draft } = panel;
-    const title = mode === "create" ? (role === PEOPLE_ROLES.ADMIN ? "Crear administrador" : "Crear operador") : mode === "edit" ? `Modificar · ${user?.nombreCompleto}` : mode === "created" ? "Usuario creado" : user?.nombreCompleto;
+    const title = mode === "create" ? (role === PEOPLE_ROLES.ADMIN ? "Crear administrador" : "Crear operador") : mode === "edit" ? `Modificar · ${user?.nombreCompleto}` : mode === "created" ? "Usuario creado" : mode === "confirmKey" || mode === "credential" ? `Clave · ${user?.nombreCompleto}` : user?.nombreCompleto;
+    const credentialBox = panel.credential ? (
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
+        <p>Usuario de acceso: <strong>{displayAccess({ usuarioAcceso: panel.credential.username })}</strong></p>
+        <p className="mt-1 flex flex-wrap items-center gap-2">Clave temporal: <code className="font-bold">{panel.revealed ? panel.credential.temporaryPassword : "••••••••••••"}</code>
+          <button type="button" onClick={() => setPanel((current) => ({ ...current, revealed: !current.revealed }))} className="rounded-full border border-amber-300 px-2.5 py-1 text-xs font-semibold">{panel.revealed ? "Ocultar" : "Mostrar"}</button>
+          <button type="button" onClick={copyCredential} className="inline-flex items-center gap-1 rounded-full border border-amber-300 px-2.5 py-1 text-xs font-semibold"><Copy className="h-3.5 w-3.5" /> Copiar</button>
+        </p>
+        <p className="mt-1 text-xs">Entrégala a la persona: deberá cambiarla en su primer ingreso. No se vuelve a mostrar aquí.</p>
+      </div>
+    ) : null;
     return (
       <section aria-label={title} className="rounded-2xl border-2 border-[#3150D8] bg-white p-4">
         <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
@@ -141,19 +165,26 @@ export default function CompanyPeopleTree({ company, people, companyParkings = [
               <button type="button" onClick={() => setPanel((current) => ({ ...current, mode: "edit", notice: "" }))} className="inline-flex items-center gap-1 rounded-full bg-[#F5F9FF] px-3 py-1.5 text-xs font-semibold text-[#3150D8]"><Pencil className="h-3.5 w-3.5" /> Modificar</button>
             </div>
           </div>
+        ) : mode === "confirmKey" ? (
+          <div className="space-y-3 text-sm">
+            {panel.error ? <p role="alert" className="rounded-xl bg-rose-50 p-2.5 text-rose-800">{panel.error}</p> : null}
+            <p className="text-slate-700">Se reemplazará la clave actual de <strong>{user?.nombreCompleto}</strong> ({displayAccess(user)}). La clave anterior dejará de servir y la persona deberá cambiar la nueva en su primer ingreso.</p>
+            <p className="text-xs text-slate-500">Las claves no se pueden ver: solo se reemplazan.{role === PEOPLE_ROLES.OPERATOR ? " La nueva clave del operador también queda en «Claves de operadores»." : ""}</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPanel(null)} className="rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Cancelar</button>
+              <button type="button" onClick={generateKey} disabled={panel.saving} className="inline-flex items-center gap-1.5 rounded-full bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"><KeyRound className="h-4 w-4" />{panel.saving ? "Generando…" : "Generar clave temporal"}</button>
+            </div>
+          </div>
+        ) : mode === "credential" ? (
+          <div className="space-y-3 text-sm">
+            <p role="status" className="rounded-xl bg-emerald-50 p-2.5 font-semibold text-emerald-700">Clave temporal generada para {user?.nombreCompleto}.</p>
+            {panel.notice ? <p className="rounded-xl bg-amber-50 p-2.5 text-amber-900">{panel.notice}</p> : null}
+            {credentialBox}
+          </div>
         ) : mode === "created" ? (
           <div className="space-y-3 text-sm">
             <p className="rounded-xl bg-emerald-50 p-2.5 font-semibold text-emerald-700">{user?.nombreCompleto || "El usuario"} quedó creado en {company.name}.</p>
-            {panel.credential ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
-                <p>Usuario de acceso: <strong>{displayAccess({ usuarioAcceso: panel.credential.username })}</strong></p>
-                <p className="mt-1 flex flex-wrap items-center gap-2">Clave temporal: <code className="font-bold">{panel.revealed ? panel.credential.temporaryPassword : "••••••••••••"}</code>
-                  <button type="button" onClick={() => setPanel((current) => ({ ...current, revealed: !current.revealed }))} className="rounded-full border border-amber-300 px-2.5 py-1 text-xs font-semibold">{panel.revealed ? "Ocultar" : "Mostrar"}</button>
-                  <button type="button" onClick={copyCredential} className="inline-flex items-center gap-1 rounded-full border border-amber-300 px-2.5 py-1 text-xs font-semibold"><Copy className="h-3.5 w-3.5" /> Copiar</button>
-                </p>
-                <p className="mt-1 text-xs">Entrégala a la persona: deberá cambiarla en su primer ingreso. No se vuelve a mostrar aquí.</p>
-              </div>
-            ) : null}
+            {credentialBox}
           </div>
         ) : (
           <form onSubmit={save} className="space-y-3" noValidate>

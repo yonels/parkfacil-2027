@@ -18,7 +18,7 @@ function companyKey(parking) { return parking.companyId || parking.companyName |
 
 // people: usuarios de /api/usuarios, o null si quien mira no puede administrarlos
 // (entonces no se muestran las ramas de personas). SOL-2026-12-14-002.
-export default function EstacionamientosAdminTable({ results, companies = [], people = null, allParkings = [], onPersonSaved }) {
+export default function EstacionamientosAdminTable({ results, companies = [], people = null, allParkings = [], onPersonSaved, canManageCredentials = false }) {
   const companyMap = useMemo(() => new Map(companies.map((company) => [
     company.id,
     { id: company.id, name: company.nombreFantasia || company.razonSocial, legalName: company.razonSocial, rut: [company.rutNumero, company.rutDv].filter(Boolean).join("-") },
@@ -91,7 +91,7 @@ export default function EstacionamientosAdminTable({ results, companies = [], pe
                 ...(!isCollapsed && companyUsers ? [
                   <tr key={`people-${key}`}>
                     <td colSpan={headers.length} className="border border-slate-200 bg-slate-50/60 px-3 py-4 pl-11">
-                      <CompanyPeopleTree company={{ id: companyId, name: company.name }} people={companyUsers} companyParkings={companyParkings} onSaved={onPersonSaved} />
+                      <CompanyPeopleTree company={{ id: companyId, name: company.name }} people={companyUsers} companyParkings={companyParkings} onSaved={onPersonSaved} canManageCredentials={canManageCredentials} />
                     </td>
                   </tr>,
                 ] : []),
