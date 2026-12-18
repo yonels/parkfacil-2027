@@ -95,6 +95,14 @@ export function lastBatchForMerchant(coupons, merchantId) {
   return { benefitType: latest.benefitType, value: Number(latest.value), quantity: Math.max(1, Math.min(MAX_BATCH, quantity)), validity: inferValidityPreset(latest.validFrom, latest.expiresAt) };
 }
 
+// Cupones aún utilizables del último lote de la tienda, para imprimir o enviar de nuevo.
+export function lastBatchCoupons(coupons, merchantId) {
+  const list = (coupons || []).filter((coupon) => (coupon.redeemingMerchantId || coupon.merchantId) === merchantId);
+  const latest = list.find((coupon) => QUICK_BENEFIT_TYPES.includes(coupon.benefitType));
+  if (!latest) return [];
+  return list.filter((coupon) => coupon.name === latest.name && coupon.validFrom === latest.validFrom && coupon.expiresAt === latest.expiresAt && coupon.status === "ACTIVE");
+}
+
 export function clampQuantity(value) {
   return Math.max(1, Math.min(MAX_BATCH, Math.floor(Number(value) || 1)));
 }

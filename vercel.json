@@ -15,6 +15,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "fix/cupones-imprimir-lote": false,
       "fix/cupones-administrar": false,
       "fix/cupones-ver-contratacion": false,
       "feature/cupones-configurar": false,
