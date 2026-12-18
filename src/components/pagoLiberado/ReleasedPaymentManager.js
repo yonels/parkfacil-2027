@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LoaderCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
+import { ContractReferenceField, CrmProposalField } from "@/components/crm/CrmProposalField";
 import { describeAuthorization, describeAuthorizationTerms, validateAuthorizationInput, WEEKDAY_LABELS } from "@/lib/releasedPayment/authorizationCore.mjs";
 import { CONTRACT_TERMS_MONTHS, contractPeriodText, describeContract, formatUf, validateMonthlyFeeInput } from "@/lib/releasedPayment/contractCore.mjs";
 import { authorizationPaymentStatus, currentPayment, describePayment, PAYMENT_METHOD_CODES, PAYMENT_METHODS, PAYMENT_STATUS, PAYMENT_STATUS_LABELS, validatePaymentInput } from "@/lib/releasedPayment/paymentCore.mjs";
@@ -147,12 +148,8 @@ function MonthlyFeeForm({ parkingId, current, onSaved }) {
         <label className={label}>Inicio del contrato
           <input type="date" className={input} value={form.startsAt} onChange={(event) => set("startsAt", event.target.value)} />
         </label>
-        <label className={label}>N.º de propuesta CRM (opcional)
-          <input type="text" className={input} value={form.crmProposalNumber} onChange={(event) => set("crmProposalNumber", event.target.value)} />
-        </label>
-        <label className={label}>Referencia contractual (opcional)
-          <input type="text" className={input} value={form.contractReference} onChange={(event) => set("contractReference", event.target.value)} />
-        </label>
+        <CrmProposalField parkingId={parkingId} value={form.crmProposalNumber} onChange={(value) => set("crmProposalNumber", value)} labelClassName={label} selectClassName={input} />
+        <ContractReferenceField current={current?.contractReference || ""} label="Referencia contractual" labelClassName={label} inputClassName={input} />
         <label className={`${label} md:col-span-2`}>Notas (opcional)
           <input type="text" className={input} value={form.notes} onChange={(event) => set("notes", event.target.value)} />
         </label>
