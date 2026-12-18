@@ -7,7 +7,7 @@ import { crmProposalLabel, defaultCrmProposal, NO_CRM_PROPOSAL } from "@/lib/crm
 // «N.º de propuesta CRM» elegido desde el CRM (SOL-2026-12-18-002). Busca por la
 // empresa (Cupones) o por el estacionamiento (Pago liberado). Siempre ofrece «Sin
 // propuesta en el CRM»: el usuario decidió dejar guardar sin propuesta.
-export function CrmProposalField({ companyId = "", parkingId = "", value, onChange, label = "N.º de propuesta CRM", labelClassName = "", selectClassName = "" }) {
+export function CrmProposalField({ companyId = "", parkingId = "", value, onChange, onLoaded, label = "N.º de propuesta CRM", labelClassName = "", selectClassName = "" }) {
   const [state, setState] = useState({ loading: true, proposals: [], message: "" });
   useEffect(() => {
     let cancelled = false;
@@ -21,6 +21,7 @@ export function CrmProposalField({ companyId = "", parkingId = "", value, onChan
         if (!response.ok) throw new Error(body.error || "No fue posible consultar el CRM.");
         const proposals = body.data?.proposals || [];
         setState({ loading: false, proposals, message: body.data?.message || "" });
+        onLoaded?.(proposals);
         onChange(defaultCrmProposal(proposals, value));
       } catch (error) { if (!cancelled) setState({ loading: false, proposals: [], message: error.message }); }
     }, 0);
