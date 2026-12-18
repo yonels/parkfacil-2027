@@ -77,8 +77,9 @@ test("pantalla: Eliminar solo en /cupones/eliminar, con diálogo propio y candad
   assert.match(read("../../app/cupones/eliminar/page.js"), /<CouponsClient mode="eliminar" \/>/);
 });
 
-test("crear: el monto fijo acepta pesos enteros desde $1; el porcentaje sigue con centésimas", () => {
+test("crear: «Otro» acepta pesos enteros desde $1 y porcentaje de 1 a 100 con centésimas", () => {
+  // Formulario simplificado (SOL-2026-12-18-002): el valor libre solo aparece con «Otro».
   const client = read("../../components/cupones/CouponsClient.js");
-  assert.match(client, /min=\{percentage \? "0\.01" : "1"\} max=\{percentage \? "100" : undefined\} step=\{percentage \? "0\.01" : "1"\}/);
-  assert.doesNotMatch(client, /type="number" min="0\.01" max=\{percentage/);
+  assert.match(client, /type="number" min="1" max=\{form\.benefitType === "PERCENTAGE" \? "100" : undefined\} step=\{form\.benefitType === "PERCENTAGE" \? "0\.01" : "1"\}/);
+  assert.doesNotMatch(client, /min="0\.01"/);
 });

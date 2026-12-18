@@ -91,6 +91,8 @@ test("Graph attachments keep isInline and contentId for cid: images (coupon QR)"
 test("coupon email embeds the QR with the same contentId it references", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(new URL("../app/api/cupones/enviar/route.js", import.meta.url), "utf8");
-  assert.ok(source.includes('src="cid:coupon-qr"'));
-  assert.ok(source.includes('isInline: true, contentId: "coupon-qr"'));
+  // Un cupón: "coupon-qr"; lote en un correo: "coupon-qr-N" (SOL-2026-12-18-002).
+  assert.ok(source.includes('src="cid:${contentId}"'));
+  assert.ok(source.includes('isInline: true, contentId })'));
+  assert.ok(source.includes('"coupon-qr" : `coupon-qr-${index + 1}`'));
 });
