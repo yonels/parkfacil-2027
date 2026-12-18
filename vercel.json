@@ -15,6 +15,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feature/cupones-configurar": false,
       "feature/contratacion-crm-correlativo": false,
       "feature/cupones-activar-modulo": false,
       "feature/cupones-simplificado": false,

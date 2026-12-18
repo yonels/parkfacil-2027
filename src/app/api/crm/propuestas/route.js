@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { authorizeRemainingRequest, remainingActor } from "@/lib/auth/remainingAuthorization";
 import { PERMISSIONS } from "@/lib/auth/permissions.mjs";
-import { companyRut, crmIntegrationConfig, crmProposalsUrl, normalizeCrmProposals } from "@/lib/crm/crmProposalsCore.mjs";
+import { fetchCrmProposalsForCompany } from "@/lib/crm/crmProposalsServer";
 
 // Propuestas del CRM de una empresa (solo Root, SOL-2026-12-18-002), para elegir el
 // «N.º de propuesta CRM» al contratar Cupones o Pago liberado. ?companyId= o
@@ -26,24 +26,8 @@ export async function GET(request) {
     companyId = parking?.company_id || "";
   }
   if (!companyId) return fail("Indica la empresa.", 400);
-  const { data: company, error } = await db.from("companies").select("id,rut_number,rut_dv").eq("id", companyId).maybeSingle();
-  if (error || !company) return fail("Empresa no encontrada.", 404);
-  const rut = companyRut(company);
-  if (!rut) return NextResponse.json({ data: { configured: true, rut: null, proposals: [], message: "La empresa no tiene RUT registrado: no se pueden buscar sus propuestas en el CRM." } });
-  const config = crmIntegrationConfig();
-  if (!config) return NextResponse.json({ data: { configured: false, rut, proposals: [], message: "La conexión con el CRM no está configurada." } });
-  try {
-    const response = await fetch(crmProposalsUrl(config.baseUrl, rut), { headers: { Authorization: `Bearer ${config.secret}` }, cache: "no-store", signal: AbortSignal.timeout(8000) });
-    const body = await response.json().catch(() => ({}));
-    if (response.status === 400) return NextResponse.json({ data: { configured: true, rut, proposals: [], message: "El RUT registrado de la empresa no es válido: corrígelo para buscar sus propuestas en el CRM." } });
-    if (!response.ok) {
-      console.error("[crm:propuestas]", response.status, body?.mensaje || "");
-      return NextResponse.json({ data: { configured: true, rut, proposals: [], message: "El CRM no respondió la consulta de propuestas." } });
-    }
-    const proposals = normalizeCrmProposals(body);
-    return NextResponse.json({ data: { configured: true, rut, proposals, message: proposals.length ? "" : "El CRM no tiene propuestas para el RUT de esta empresa." } });
-  } catch (fetchError) {
-    console.error("[crm:propuestas]", fetchError?.name || fetchError);
-    return NextResponse.json({ data: { configured: true, rut, proposals: [], message: "No fue posible conectar con el CRM." } });
-  }
+  const result = await fetchCrmProposalsForCompany(db, companyId);
+  if (!result.found) return fail("Empresa no encontrada.", 404);
+  const { configured, rut, proposals, message } = result;
+  return NextResponse.json({ data: { configured, rut, proposals, message } });
 }

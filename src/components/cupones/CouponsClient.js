@@ -49,6 +49,7 @@ export default function CouponsClient({ mode = COUPON_PAGE_MODES.LIST }) {
   // Candado síncrono: dos toques antes de volver a dibujar envían una sola eliminación.
   const deleteLockRef = useRef(false);
   const createOpenedRef = useRef(false);
+  const deepLinkRef = useRef(false);
   const [merchants, setMerchants] = useState([]);
   const [companies, setCompanies] = useState([]);
   const [query, setQuery] = useState("");
@@ -88,6 +89,23 @@ export default function CouponsClient({ mode = COUPON_PAGE_MODES.LIST }) {
     const timer = window.setTimeout(() => { setForm(quickFormFrom()); setOpen(true); }, 0);
     return () => window.clearTimeout(timer);
   }, [mode, loaded, canManage, moduleView]);
+
+  // Desde «Configurar cupones» (SOL-2026-12-18-002): ?generar=1&empresa=<id>&tienda=<id>
+  // abre «Generar cupones» con la empresa (Root) o la tienda y su último lote.
+  useEffect(() => {
+    if (!loaded || !canManage || deepLinkRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("generar") !== "1") return;
+    deepLinkRef.current = true;
+    const merchant = merchants.find((item) => item.id === params.get("tienda")) || null;
+    const companyId = params.get("empresa") || "";
+    window.history.replaceState(null, "", window.location.pathname);
+    window.setTimeout(() => {
+      setMessage("");
+      setForm(merchant ? quickFormFrom(merchant.name, merchant.companyId, lastBatchForMerchant(coupons, merchant.id)) : quickFormFrom("", companyId));
+      setOpen(true);
+    }, 0);
+  }, [loaded, canManage, merchants, coupons]);
 
   async function confirmDeleteCoupon() {
     const coupon = deleteTarget;

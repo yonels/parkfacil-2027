@@ -129,6 +129,7 @@ export const navigationItems = [
         icon: TicketPercent,
         activePrefix: "/cupones",
         children: [
+          { href: "/cupones/configurar", label: "Configurar cupones" },
           { href: "/cupones", label: "Consultar cupones" },
           { href: "/cupones/crear", label: "Crear cupones" },
           { href: "/cupones/eliminar", label: "Eliminar cupones" },
