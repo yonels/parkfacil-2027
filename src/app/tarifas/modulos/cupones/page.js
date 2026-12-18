@@ -56,6 +56,21 @@ export default function CouponModulePage() {
 
   useEffect(() => { const timer = setTimeout(() => void load(), 0); return () => clearTimeout(timer); }, [load]);
   useEffect(() => { const timer = setTimeout(() => void loadDetail(selectedId), 0); return () => clearTimeout(timer); }, [selectedId, loadDetail]);
+  // Desde «Configurar cupones» (SOL-2026-12-18-002): ?empresa=<id> abre esa empresa
+  // y lleva la vista a su contratación.
+  const [scrollToDetail, setScrollToDetail] = useState(false);
+  useEffect(() => {
+    const companyId = new URLSearchParams(window.location.search).get("empresa");
+    if (!companyId) return;
+    const timer = setTimeout(() => { setSelectedId(companyId); setScrollToDetail(true); }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!scrollToDetail || !detail) return;
+    document.getElementById("empresa-detalle")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const timer = setTimeout(() => setScrollToDetail(false), 0);
+    return () => clearTimeout(timer);
+  }, [scrollToDetail, detail]);
 
   async function run(action, success) {
     setBusy(true); setMessage(null);
@@ -108,7 +123,7 @@ export default function CouponModulePage() {
             {!companies.length ? <tr><td colSpan="5" className="px-3 py-6 text-center text-slate-500">No hay empresas cliente con Off Street.</td></tr> : null}</tbody></table></div>
       </section> : null}
 
-      {detail ? <section className="space-y-5 rounded-3xl border bg-white p-5 shadow-sm">
+      {detail ? <section id="empresa-detalle" className="scroll-mt-4 space-y-5 rounded-3xl border bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold text-[#041E42]">{companies.find((company) => company.id === selectedId)?.name || selectedId}</h2><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">{COUPON_MODULE_STATUS_LABELS[detail.status] || detail.status}</span></div>
         {detail.contract ? <p className="text-sm text-slate-700">{describeContract(detail.contract)} · {contractPeriodText(detail.contract)}{detail.contract.crmProposalNumber ? ` · Propuesta CRM ${detail.contract.crmProposalNumber}` : ""}</p> : <p className="text-sm text-slate-500">Sin contratación registrada.</p>}
 
