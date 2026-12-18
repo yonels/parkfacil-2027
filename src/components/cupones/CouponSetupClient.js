@@ -25,6 +25,7 @@ const secondary = "inline-flex min-h-11 items-center justify-center rounded-full
 const inputClass = "min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm";
 
 const generateHref = (companyId, storeId = "") => `/cupones?generar=1&empresa=${encodeURIComponent(companyId)}${storeId ? `&tienda=${encodeURIComponent(storeId)}` : ""}`;
+const batchHref = (storeId, action) => `/cupones?lote=${encodeURIComponent(storeId)}&accion=${action}`;
 const moduleHref = (companyId) => `/tarifas/modulos/cupones?empresa=${encodeURIComponent(companyId)}`;
 const lastText = (last) => (last ? `${last.quantity} × ${quickBenefitText(last.benefitType, last.value)}, ${VALIDITY_PRESETS.find((preset) => preset.id === last.validity)?.label.toLowerCase() || ""}` : "sin lotes en pesos o %");
 
@@ -131,7 +132,11 @@ function StepAction({ step, company, isRoot, onDone }) {
     return <button type="button" disabled={busy} onClick={() => void activate()} className={primary}>{busy ? "Activando…" : "Activar"}</button>;
   }
   if (step.key === "tiendas") return <Link href={generateHref(company.id)} className={step.state === "ok" ? secondary : primary}>Generar cupones</Link>;
-  if (step.key === "cupones") return lastStore ? <Link href={generateHref(company.id, lastStore.id)} className={step.state === "ok" ? secondary : primary}>Repetir último ({lastStore.name})</Link> : <Link href={generateHref(company.id)} className={primary}>Generar e imprimir</Link>;
+  if (step.key === "cupones") return lastStore ? <div className="flex flex-wrap justify-end gap-2">
+    <Link href={batchHref(lastStore.id, "imprimir")} className={secondary}>Imprimir último lote</Link>
+    <Link href={batchHref(lastStore.id, "correo")} className={secondary}>Enviar por correo</Link>
+    <Link href={generateHref(company.id, lastStore.id)} className={step.state === "ok" ? secondary : primary}>Repetir último ({lastStore.name})</Link>
+  </div> : <Link href={generateHref(company.id)} className={primary}>Generar e imprimir</Link>;
   return null;
 }
 
@@ -207,6 +212,8 @@ function StoreDetail({ company, store }) {
     <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Último lote: {lastText(store.last)}</p>
     <div className="flex flex-wrap gap-2">
       <Link href={generateHref(company.id, store.id)} className={primary}>{store.last ? "Generar otro lote (como el último)" : "Generar cupones"}</Link>
+      {store.last ? <Link href={batchHref(store.id, "imprimir")} className={secondary}>Imprimir último lote</Link> : null}
+      {store.last ? <Link href={batchHref(store.id, "correo")} className={secondary}>Enviar por correo</Link> : null}
       <Link href="/cupones" className={secondary}>Ver registro de cupones</Link>
     </div>
   </section>;
