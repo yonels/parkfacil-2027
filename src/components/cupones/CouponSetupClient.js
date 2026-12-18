@@ -25,6 +25,7 @@ const secondary = "inline-flex min-h-11 items-center justify-center rounded-full
 const inputClass = "min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm";
 
 const generateHref = (companyId, storeId = "") => `/cupones?generar=1&empresa=${encodeURIComponent(companyId)}${storeId ? `&tienda=${encodeURIComponent(storeId)}` : ""}`;
+const moduleHref = (companyId) => `/tarifas/modulos/cupones?empresa=${encodeURIComponent(companyId)}`;
 const lastText = (last) => (last ? `${last.quantity} × ${quickBenefitText(last.benefitType, last.value)}, ${VALIDITY_PRESETS.find((preset) => preset.id === last.validity)?.label.toLowerCase() || ""}` : "sin lotes en pesos o %");
 
 export default function CouponSetupClient() {
@@ -123,9 +124,10 @@ function StepAction({ step, company, isRoot, onDone }) {
     } catch (cause) { onDone(`!${cause.message}`); } finally { setBusy(false); }
   }
   if (step.key === "empresa") return isRoot ? <Link href="/administracion/configurar-empresa" className={secondary}>Configurar empresa</Link> : null;
-  if (step.key === "crm" || step.key === "contratacion") return isRoot && step.state === "ok" ? <Link href="/tarifas/modulos/cupones" className={secondary}>Ver contratación</Link> : null;
+  if (step.key === "crm") return isRoot && company.contract ? <Link href={moduleHref(company.id)} className={secondary}>{step.state === "ok" ? "Ver contratación" : "Asociar propuesta"}</Link> : null;
+  if (step.key === "contratacion") return isRoot && step.state === "ok" ? <Link href={moduleHref(company.id)} className={secondary}>Ver contratación</Link> : null;
   if (step.key === "activo") {
-    if (step.state === "ok" || company.status === "NOT_STARTED") return <Link href="/tarifas/modulos/cupones" className={secondary}>Ver módulo</Link>;
+    if (step.state === "ok" || company.status === "NOT_STARTED") return <Link href={moduleHref(company.id)} className={secondary}>Ver módulo</Link>;
     return <button type="button" disabled={busy} onClick={() => void activate()} className={primary}>{busy ? "Activando…" : "Activar"}</button>;
   }
   if (step.key === "tiendas") return <Link href={generateHref(company.id)} className={step.state === "ok" ? secondary : primary}>Generar cupones</Link>;
@@ -173,7 +175,7 @@ function QuickContract({ company, onDone }) {
   return <form onSubmit={submit} className="space-y-3 rounded-2xl border-2 border-teal-600 bg-teal-50/40 p-4">
     <div>
       <h3 className="font-bold text-[#041E42]">Contratar y activar en un clic</h3>
-      <p className="text-sm text-slate-600">Registra la contratación (inicio hoy, 12 meses, referencia CUP automática) y activa el módulo. Para otro plazo o inicio usa el <Link href="/tarifas/modulos/cupones" className="font-semibold underline">formulario completo</Link>.</p>
+      <p className="text-sm text-slate-600">Registra la contratación (inicio hoy, 12 meses, referencia CUP automática) y activa el módulo. Para otro plazo o inicio usa el <Link href={moduleHref(company.id)} className="font-semibold underline">formulario completo</Link>.</p>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="text-xs font-semibold text-slate-600"><span className="mb-1 block">Propuesta CRM</span>
