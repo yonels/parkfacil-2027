@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import QRCode from "qrcode";
-import { Eye, Mail, Plus, Printer, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { Eye, Mail, Plus, Power, Printer, RotateCcw, Search, Trash2, X } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import PageHeader from "@/components/ui/PageHeader";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
@@ -10,6 +11,7 @@ import CouponsSummary from "@/components/cupones/CouponsSummary";
 import { generateShortCouponCode } from "@/lib/cupones/couponCode.mjs";
 import { couponBenefitLabel as benefitLabel, couponPrintDocument, printHtmlInFrame } from "@/lib/cupones/couponPrint.mjs";
 import { COUPON_PAGE_MODES, couponDeletable, couponDeleteErrorMessage, removeDeletedCoupon } from "@/lib/cupones/couponDelete.mjs";
+import { COUPON_MODULE_STATUS, COUPON_MODULE_STATUS_LABELS } from "@/lib/cupones/couponModuleCore.mjs";
 import { clampQuantity, DEFAULT_QUICK, defaultCampaignName, findMerchantByName, lastBatchForMerchant, normalizeStoreName, QUICK_AMOUNTS, QUICK_PERCENTAGES, QUICK_QUANTITIES, quickBenefitError, quickBenefitText, VALIDITY_PRESETS, validityRange } from "@/lib/cupones/couponQuickCreate.mjs";
 
 // Formulario simplificado (SOL-2026-12-18-002): tienda (se registra sola), descuento en
@@ -248,6 +250,9 @@ function ModalTitle({ title, onClose }) { return <div className="flex items-cent
 function Field({ label, children }) { return <label className="text-sm font-semibold text-slate-600"><span className="mb-1.5 block">{label}</span>{children}</label>; }
 // Ventana «Generar cupones» (SOL-2026-12-18-002): 4 elecciones y dos salidas.
 function QuickCouponModal({ form, setForm, merchants, companies, isRoot, busy, onClose, onGenerate }) {
+  // Root: estado del módulo de la empresa elegida (null = cargando o sin empresa).
+  const [moduleStatus, setModuleStatus] = useState(null);
+  const moduleInactive = isRoot && Boolean(form.companyId) && moduleStatus !== null && moduleStatus !== COUPON_MODULE_STATUS.ACTIVE;
   const storeName = normalizeStoreName(form.storeName);
   const scoped = isRoot ? merchants.filter((merchant) => merchant.companyId === form.companyId) : merchants;
   const existing = storeName ? findMerchantByName(scoped, storeName) : null;
@@ -256,7 +261,7 @@ function QuickCouponModal({ form, setForm, merchants, companies, isRoot, busy, o
   const benefitValue = form.valueChoice === "other" ? Number(String(form.otherValue).replace(",", ".")) : Number(form.valueChoice);
   const quantity = clampQuantity(form.quantityChoice === "other" ? form.otherQuantity : form.quantityChoice);
   const benefitError = quickBenefitError(form.benefitType, benefitValue);
-  const missing = !storeName ? "Escribe o elige la tienda." : isRoot && !form.companyId ? "Selecciona la empresa." : benefitError;
+  const missing = isRoot && !form.companyId ? "Selecciona la empresa." : isRoot && moduleStatus === null ? "Revisando el módulo de cupones de la empresa…" : moduleInactive ? "El módulo de cupones no está activo para esta empresa. Actívalo para generar cupones." : !storeName ? "Escribe o elige la tienda." : benefitError;
   const expires = new Date(validityRange(form.validity).expiresAt);
   const summary = missing || `${quantity} ${quantity === 1 ? "cupón" : "cupones"} · ${quickBenefitText(form.benefitType, benefitValue)} · vence el ${expires.toLocaleDateString("es-CL")}`;
   const mailTo = existing?.contactEmail || form.contactEmail;
@@ -271,6 +276,7 @@ function QuickCouponModal({ form, setForm, merchants, companies, isRoot, busy, o
     <ModalTitle title="Generar cupones" onClose={onClose}/>
     <div className="mt-5 space-y-5">
       {isRoot ? <Field label="Empresa"><select required value={form.companyId} onChange={(event) => setForm({ ...form, companyId: event.target.value })} className={inputClass}><option value="">Seleccionar empresa</option>{companies.map((company) => <option key={company.id} value={company.id}>{company.nombreFantasia || company.razonSocial}</option>)}</select></Field> : null}
+      {isRoot && form.companyId ? <CouponModuleControl companyId={form.companyId} onStatus={setModuleStatus}/> : null}
       <div>
         <label htmlFor="quick-store" className="mb-1.5 block text-sm font-bold text-slate-700">1 · Tienda</label>
         <div className="flex flex-wrap items-center gap-3"><input id="quick-store" list="quick-store-list" required autoFocus={!form.storeName} value={form.storeName} onChange={(event) => setStore(event.target.value)} placeholder="Escribe o elige una tienda" className={`${inputClass} max-w-sm`}/><datalist id="quick-store-list">{scoped.map((merchant) => <option key={merchant.id} value={merchant.name}/>)}</datalist>{storeName ? <span className={`rounded-full px-3 py-1 text-xs font-semibold ${isNew ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>{isNew ? "Tienda nueva: se registra sola" : "Tienda registrada"}</span> : null}</div>
@@ -296,6 +302,63 @@ function QuickCouponModal({ form, setForm, merchants, companies, isRoot, busy, o
     </div>
     <div className="mt-6 flex flex-wrap justify-end gap-3"><button type="button" onClick={onClose} className="rounded-full border px-4 py-2 text-sm font-semibold">Cancelar</button><button type="button" disabled={busy || Boolean(missing)} onClick={() => onGenerate("mail")} className="inline-flex items-center gap-2 rounded-full border border-[#BFD2FF] px-4 py-2 text-sm font-semibold text-[#3150D8] disabled:opacity-50"><Mail className="h-4 w-4"/>Enviar a la tienda</button><button type="submit" disabled={busy || Boolean(missing)} className="inline-flex items-center gap-2 rounded-full bg-[#3150D8] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Printer className="h-4 w-4"/>{busy ? "Procesando..." : "Generar e imprimir"}</button></div>
   </form></Modal>;
+}
+// Activar / desactivar el módulo Cupones desde «Generar cupones» (solo Root,
+// SOL-2026-12-18-002). Usa la misma API que Tarifas → Módulos → Cupones: exige motivo
+// y, para activar, una contratación vigente (la contratación se registra allá).
+function CouponModuleControl({ companyId, onStatus }) {
+  const [info, setInfo] = useState(null);
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setInfo(null); setNotice(""); setReason(""); onStatus(null);
+      try {
+        const response = await authenticatedFetch(`/api/cupones/modulo/${encodeURIComponent(companyId)}`, { cache: "no-store" });
+        const body = await response.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!response.ok) throw new Error(body.error || "No fue posible revisar el módulo de cupones.");
+        setInfo(body.data); onStatus(body.data.status);
+      } catch (error) { if (!cancelled) { setInfo({ error: error.message }); onStatus(COUPON_MODULE_STATUS.NOT_CONTRACTED); } }
+    }, 0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [companyId, onStatus]);
+  async function changeState(enabled) {
+    if (saving) return;
+    if (reason.trim().length < 3) { setNotice("Indica el motivo del cambio (mínimo 3 caracteres)."); return; }
+    setSaving(true); setNotice("");
+    try {
+      const response = await authenticatedFetch(`/api/cupones/modulo/${encodeURIComponent(companyId)}/estado`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled, reason: reason.trim() }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || "No fue posible cambiar el estado del módulo.");
+      const reload = await authenticatedFetch(`/api/cupones/modulo/${encodeURIComponent(companyId)}`, { cache: "no-store" });
+      const reloaded = await reload.json().catch(() => ({}));
+      if (reload.ok) { setInfo(reloaded.data); onStatus(reloaded.data.status); }
+      setReason(""); setNotice(enabled ? "Módulo activado." : "Módulo desactivado: la empresa queda en solo lectura.");
+    } catch (error) { setNotice(error.message); } finally { setSaving(false); }
+  }
+  if (!info) return <p className="rounded-2xl bg-slate-50 p-3 text-sm text-slate-600">Revisando el módulo de cupones de la empresa…</p>;
+  if (info.error) return <p className="rounded-2xl bg-red-50 p-3 text-sm font-semibold text-red-700">{info.error}</p>;
+  const active = info.status === COUPON_MODULE_STATUS.ACTIVE;
+  const enabled = info.module?.enabled === true;
+  const contracted = Boolean(info.contract);
+  const endsAt = info.contract?.endsAt ? new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeZone: "America/Santiago" }).format(new Date(info.contract.endsAt)) : null;
+  return <div className={`rounded-2xl border p-4 ${active ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p className={`text-sm font-bold ${active ? "text-emerald-800" : "text-amber-800"}`}>Módulo de cupones: {COUPON_MODULE_STATUS_LABELS[info.status] || info.status}{active && endsAt ? ` hasta ${endsAt}` : ""}</p>
+      {!contracted ? <Link href="/tarifas/modulos/cupones" className="text-sm font-semibold text-[#3150D8] underline">Registrar contratación</Link> : null}
+    </div>
+    {contracted ? <div className="mt-3 flex flex-wrap items-center gap-2">
+      <label htmlFor="module-reason" className="sr-only">Motivo del cambio</label>
+      <input id="module-reason" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Motivo del cambio" className={`${inputClass} max-w-xs`}/>
+      {enabled
+        ? <button type="button" disabled={saving} onClick={() => void changeState(false)} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 disabled:opacity-50"><Power className="h-4 w-4"/>{saving ? "Guardando..." : "Desactivar módulo"}</button>
+        : <button type="button" disabled={saving} onClick={() => void changeState(true)} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-emerald-600 px-4 text-sm font-semibold text-white disabled:opacity-50"><Power className="h-4 w-4"/>{saving ? "Guardando..." : "Activar módulo"}</button>}
+    </div> : <p className="mt-2 text-xs text-amber-800">Para activarlo, primero registra la contratación en Tarifas → Módulos → Cupones.</p>}
+    {notice ? <p className="mt-2 text-sm font-semibold text-[#041E42]">{notice}</p> : null}
+  </div>;
 }
 function Chip({ active, onClick, children, square = false }) { return <button type="button" aria-pressed={active} onClick={onClick} className={`min-h-11 px-4 text-sm font-semibold ${square ? "rounded-xl" : "rounded-full"} ${active ? "border-2 border-[#3150D8] bg-[#3150D8] text-white" : "border border-[#BFD2FF] bg-white text-[#3150D8]"}`}>{children}</button>; }
 function Actions({ onCancel, busy, label }) { return <div className="mt-6 flex justify-end gap-3"><button type="button" onClick={onCancel} className="rounded-full border px-4 py-2 text-sm font-semibold">Cancelar</button><button disabled={busy} className="rounded-full bg-[#3150D8] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Procesando..." : label}</button></div>; }

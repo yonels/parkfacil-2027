@@ -15,6 +15,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feature/cupones-activar-modulo": false,
       "feature/cupones-simplificado": false,
       "feature/turnos-offstreet-empresa": false,
       "feature/arbol-usuarios-clave": false,
