@@ -7,6 +7,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
 import { contractPeriodText, describeContract } from "@/lib/releasedPayment/contractCore.mjs";
 import { COUPON_MODULE_STATUS_LABELS } from "@/lib/cupones/couponModuleCore.mjs";
+import { ContractReferenceField, CrmProposalField } from "@/components/crm/CrmProposalField";
 
 // Root → Planes → Módulos adicionales → Cupones y descuentos
 // (SOL-2026-10-19-002, etapa C). SOLO Root (la API lo exige):
@@ -77,7 +78,7 @@ export default function CouponModulePage() {
   const saveContract = async (event) => {
     event.preventDefault();
     const ok = await run(() => authenticatedFetch(`/api/cupones/modulo/${encodeURIComponent(selectedId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(contractForm) }), "Contratación registrada. Recuerda activar el módulo.");
-    if (ok) setContractForm(emptyContract);
+    if (ok) setContractForm((current) => ({ ...emptyContract, crmProposalNumber: current.crmProposalNumber }));
   };
   const setModuleState = async (enabled) => {
     const ok = await run(() => authenticatedFetch(`/api/cupones/modulo/${encodeURIComponent(selectedId)}/estado`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled, reason: stateReason }) }), enabled ? "Módulo activado." : "Módulo desactivado.");
@@ -103,7 +104,7 @@ export default function CouponModulePage() {
       {state.storageReady && !state.loading ? <section className="overflow-hidden rounded-3xl border bg-white shadow-sm">
         <div className="border-b px-5 py-4"><h2 className="text-lg font-bold text-[#041E42]">Empresas cliente con Off Street</h2></div>
         <div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead><tr><th className="px-3 py-2">Empresa</th><th className="px-3 py-2">Estado</th><th className="px-3 py-2">Contratación vigente</th><th className="px-3 py-2">Período</th><th className="px-3 py-2"></th></tr></thead>
-          <tbody>{companies.map((company) => <tr key={company.id} className={selectedId === company.id ? "bg-blue-50" : ""}><td className="px-3 py-2 font-semibold">{company.name}</td><td className="px-3 py-2">{COUPON_MODULE_STATUS_LABELS[company.status] || company.status}</td><td className="px-3 py-2">{company.contract ? describeContract(company.contract) : "—"}</td><td className="px-3 py-2">{company.contract ? contractPeriodText(company.contract) : "—"}</td><td className="px-3 py-2"><button type="button" onClick={() => setSelectedId(company.id)} className="rounded-full border border-[#BFD2FF] px-3 py-1 text-xs font-semibold text-[#3150D8]">Administrar</button></td></tr>)}
+          <tbody>{companies.map((company) => <tr key={company.id} className={selectedId === company.id ? "bg-blue-50" : ""}><td className="px-3 py-2 font-semibold">{company.name}</td><td className="px-3 py-2">{COUPON_MODULE_STATUS_LABELS[company.status] || company.status}</td><td className="px-3 py-2">{company.contract ? describeContract(company.contract) : "—"}</td><td className="px-3 py-2">{company.contract ? contractPeriodText(company.contract) : "—"}</td><td className="px-3 py-2"><button type="button" onClick={() => { setSelectedId(company.id); setContractForm(emptyContract); }} className="rounded-full border border-[#BFD2FF] px-3 py-1 text-xs font-semibold text-[#3150D8]">Administrar</button></td></tr>)}
             {!companies.length ? <tr><td colSpan="5" className="px-3 py-6 text-center text-slate-500">No hay empresas cliente con Off Street.</td></tr> : null}</tbody></table></div>
       </section> : null}
 
@@ -125,8 +126,8 @@ export default function CouponModulePage() {
             <label className="text-xs font-semibold text-slate-600"><span className="mb-1 block">Importe base antes de descuentos (opcional)</span><input inputMode="decimal" value={contractForm.baseMonthlyFeeUf} onChange={(event) => setContractForm({ ...contractForm, baseMonthlyFeeUf: event.target.value })} className={inputClass}/></label>
             <label className="text-xs font-semibold text-slate-600"><span className="mb-1 block">Plazo</span><select value={contractForm.termMonths} onChange={(event) => setContractForm({ ...contractForm, termMonths: event.target.value })} className={inputClass}><option value="12">12 meses</option><option value="24">24 meses</option><option value="36">36 meses</option></select></label>
             <label className="text-xs font-semibold text-slate-600"><span className="mb-1 block">Fecha de inicio</span><input required type="date" value={contractForm.startsAt} onChange={(event) => setContractForm({ ...contractForm, startsAt: event.target.value })} className={inputClass}/></label>
-            <label className="text-xs font-semibold text-slate-600"><span className="mb-1 block">N.º de propuesta CRM</span><input value={contractForm.crmProposalNumber} onChange={(event) => setContractForm({ ...contractForm, crmProposalNumber: event.target.value })} className={inputClass}/></label>
-            <label className="text-xs font-semibold text-slate-600"><span className="mb-1 block">Referencia del contrato</span><input value={contractForm.contractReference} onChange={(event) => setContractForm({ ...contractForm, contractReference: event.target.value })} className={inputClass}/></label>
+            <CrmProposalField companyId={selectedId} value={contractForm.crmProposalNumber} onChange={(crmProposalNumber) => setContractForm((current) => ({ ...current, crmProposalNumber }))} labelClassName="text-xs font-semibold text-slate-600" selectClassName={inputClass}/>
+            <ContractReferenceField current={detail.contract?.contractReference || ""} labelClassName="text-xs font-semibold text-slate-600" inputClassName={inputClass}/>
           </div>
           <input value={contractForm.discountNotes} onChange={(event) => setContractForm({ ...contractForm, discountNotes: event.target.value })} maxLength={300} className={inputClass} placeholder="Detalle de descuentos (opcional)"/>
           <input value={contractForm.notes} onChange={(event) => setContractForm({ ...contractForm, notes: event.target.value })} maxLength={500} className={inputClass} placeholder="Notas (opcional)"/>
