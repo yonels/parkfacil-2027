@@ -111,3 +111,21 @@ export function monthlyNetEstimate(items, onDate) {
     .filter((item) => item.status === "ACTIVE" && item.validFrom <= onDate && (!item.validTo || item.validTo >= onDate))
     .reduce((sum, item) => sum + (item.itemType === "DISCOUNT" ? -1 : 1) * Number(item.quantity) * Number(item.unitPrice), 0) * 10000) / 10000;
 }
+
+// «+ Nuevo servicio» desde «Agregar servicio» (SOL-2026-11-05-005, 2026-12-19): un servicio que no está en el
+// catálogo se crea en el catálogo y se asigna a la empresa en el mismo paso. Devuelve { payload } para
+// POST /api/billing/catalog o { field, error } si falta algo. El IVA es obligatorio: sin IVA definido el ciclo
+// no avanza.
+export const NEW_CONCEPT_OPTION = "__nuevo__";
+const foldName = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+
+export function newConceptPayload(form = {}, { currency = "UF", catalog = [] } = {}) {
+  const name = String(form.newName || "").trim();
+  if (name.length < 2 || name.length > 120) return { field: "newName", error: "Escribe el nombre del servicio (2 a 120 caracteres)." };
+  const existing = catalog.find((concept) => foldName(concept.name) === foldName(name));
+  if (existing) return { field: "newName", error: `Ya existe en el catálogo como «${existing.name}» (${existing.code}): elígelo de la lista.` };
+  if (form.newKind !== "SERVICE" && form.newKind !== "PRODUCT") return { field: "newKind", error: "Indica si es servicio o producto." };
+  if (form.newTax !== "TAXABLE" && form.newTax !== "EXEMPT") return { field: "newTax", error: "Indica si es afecto o exento de IVA." };
+  const price = String(form.unitPrice ?? "").trim();
+  return { payload: { name, itemKind: form.newKind, category: "SERVICE", taxCategory: form.newTax, periodicity: "MONTHLY", referenceCurrency: currency === "CLP" ? "CLP" : "UF", referencePrice: price === "" ? null : price, status: "ACTIVE" } };
+}
