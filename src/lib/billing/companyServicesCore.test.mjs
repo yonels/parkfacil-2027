@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addMonths, contractEndDate, contractNumberFor, itemTypeForCategory, monthlyNetEstimate, suggestedUnitPrice, validateMinimalContract, validateServiceItem } from "./companyServicesCore.mjs";
+import { addMonths, contractEndDate, contractNumberFor, itemTypeForCategory, monthlyNetEstimate, NEW_CONCEPT_OPTION, newConceptPayload, suggestedUnitPrice, validateMinimalContract, validateServiceItem } from "./companyServicesCore.mjs";
+import { readFileSync } from "node:fs";
+import { validateCatalogInput } from "./catalogCore.mjs";
 
 test("término del contrato = inicio + plazo − 1 día, también a fin de mes", () => {
   assert.equal(contractEndDate("2026-11-01", 12), "2027-10-31");
@@ -57,4 +59,31 @@ test("neto mensual estimado considera solo servicios vigentes y resta descuentos
     { status: "ACTIVE", itemType: "SERVICE", quantity: 2, unitPrice: 1, validFrom: "2026-12-01", validTo: null },
   ];
   assert.equal(monthlyNetEstimate(items, "2026-11-15"), 1.25);
+});
+
+test("nuevo servicio desde la empresa: valida nombre, tipo e IVA y arma el alta del catálogo", () => {
+  const catalog = [{ id: "c1", code: "SERV-01", name: "Soporte técnico" }];
+  const base = { newName: "Arriendo de barrera", newKind: "SERVICE", newTax: "TAXABLE", unitPrice: "1,5" };
+  const ok = newConceptPayload(base, { currency: "UF", catalog });
+  assert.deepEqual(ok.payload, { name: "Arriendo de barrera", itemKind: "SERVICE", category: "SERVICE", taxCategory: "TAXABLE", periodicity: "MONTHLY", referenceCurrency: "UF", referencePrice: "1,5", status: "ACTIVE" });
+  // El alta pasa la validación real del catálogo (precio con coma, código lo pone la base).
+  assert.equal(validateCatalogInput(ok.payload).referencePrice, 1.5);
+  assert.equal(newConceptPayload({ ...base, unitPrice: "" }, { currency: "CLP" }).payload.referenceCurrency, "CLP");
+  assert.equal(newConceptPayload({ ...base, unitPrice: "" }).payload.referencePrice, null);
+  assert.equal(newConceptPayload({ ...base, newName: "a" }).field, "newName");
+  assert.equal(newConceptPayload({ ...base, newTax: "" }).field, "newTax");
+  assert.equal(newConceptPayload({ ...base, newTax: "UNDEFINED" }).field, "newTax");
+  assert.equal(newConceptPayload({ ...base, newKind: "X" }).field, "newKind");
+  const dup = newConceptPayload({ ...base, newName: "  SOPORTE   tecnico " }, { catalog });
+  assert.equal(dup.field, "newName");
+  assert.match(dup.error, /SERV-01/);
+});
+
+test("Agregar servicio ofrece «+ Nuevo servicio» y crea en el catálogo antes de asignar", () => {
+  const ui = readFileSync(new URL("../../components/billing/CompanyServicesWorkspace.js", import.meta.url), "utf8");
+  assert.equal(NEW_CONCEPT_OPTION, "__nuevo__");
+  assert.match(ui, /<option value=\{NEW_CONCEPT_OPTION\}>\+ Nuevo servicio \(no está en el catálogo\)<\/option>/);
+  assert.match(ui, /requestJson\("POST", "\/api\/billing\/catalog", draft\.payload\)/);
+  assert.ok(ui.indexOf('"/api/billing/catalog"') < ui.indexOf("`/api/billing/company-services/${id}/items`, { ...body, conceptId })"));
+  assert.match(ui, /if \(createdConcept\) \{ await loadCompany\(id\); setForm\(\(current\) => \(\{ \.\.\.current, conceptId: createdConcept\.id/);
 });

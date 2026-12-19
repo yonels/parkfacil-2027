@@ -5,7 +5,7 @@ import { readCycleReturn } from "./cycleReturnStore";
 import { Plus } from "lucide-react";
 import ParkFacilDataGrid from "@/components/ui/ParkFacilDataGrid";
 import { CATALOG_TAX_CATEGORIES } from "@/lib/billing/catalogCore.mjs";
-import { monthlyNetEstimate } from "@/lib/billing/companyServicesCore.mjs";
+import { monthlyNetEstimate, NEW_CONCEPT_OPTION, newConceptPayload } from "@/lib/billing/companyServicesCore.mjs";
 
 // Servicios a facturar por empresa (SOL-2026-11-05-005, F1.2): se elige la empresa y se le agregan
 // servicios del catálogo con cantidad y precio, como en EasyDoc.
@@ -120,10 +120,12 @@ export default function CompanyServicesWorkspace() {
 
   function openNew() {
     setFieldError({}); setMessage("");
-    setForm({ conceptId: "", description: "", quantity: "1", unitPrice: "", validFrom: firstDayOfMonth(), validTo: "" });
+    setForm({ conceptId: "", description: "", quantity: "1", unitPrice: "", validFrom: firstDayOfMonth(), validTo: "", newName: "", newKind: "SERVICE", newTax: "" });
   }
 
   function chooseConcept(conceptId) {
+    // «+ Nuevo servicio»: se crea en el catálogo al guardar (SOL-2026-11-05-005).
+    if (conceptId === NEW_CONCEPT_OPTION) { setFieldError({}); setForm((current) => ({ ...current, conceptId })); return; }
     const concept = (data?.catalog || []).find((candidate) => candidate.id === conceptId);
     setForm((current) => ({ ...current, conceptId, description: concept?.name || current.description, unitPrice: concept?.suggestedPrice != null ? decimalText(concept.suggestedPrice) : current.unitPrice }));
   }
@@ -142,14 +144,35 @@ export default function CompanyServicesWorkspace() {
     const id = data?.company?.id;
     if (!id || !form) return;
     setSaving(true); setFieldError({}); setMessage("");
-    const body = { description: form.description, quantity: form.quantity, unitPrice: form.unitPrice, validFrom: form.validFrom, validTo: form.validTo };
+    let conceptId = form.conceptId;
+    let createdConcept = null;
+    if (!form.id && conceptId === NEW_CONCEPT_OPTION) {
+      const draft = newConceptPayload(form, { currency, catalog: data?.catalog || [] });
+      if (draft.error) { setSaving(false); setFieldError({ [draft.field]: draft.error }); return; }
+      const created = await requestJson("POST", "/api/billing/catalog", draft.payload);
+      if (!created.ok) {
+        setSaving(false);
+        const field = { name: "newName", itemKind: "newKind", taxCategory: "newTax", referencePrice: "unitPrice" }[created.payload.field];
+        if (field) setFieldError({ [field]: created.payload.error }); else setMessage(created.payload.error || "No fue posible crear el servicio en el catálogo.");
+        return;
+      }
+      createdConcept = created.payload.data;
+      conceptId = createdConcept.id;
+    }
+    const description = String(form.description || "").trim() || (createdConcept ? createdConcept.name : "");
+    const body = { description, quantity: form.quantity, unitPrice: form.unitPrice, validFrom: form.validFrom, validTo: form.validTo };
     const result = form.id
       ? await requestJson("PATCH", `/api/billing/company-services/${id}/items/${form.id}`, { ...body, status: form.status })
-      : await requestJson("POST", `/api/billing/company-services/${id}/items`, { ...body, conceptId: form.conceptId });
+      : await requestJson("POST", `/api/billing/company-services/${id}/items`, { ...body, conceptId });
     setSaving(false);
-    if (!result.ok) { if (result.payload.field) setFieldError({ [result.payload.field]: result.payload.error }); else setMessage(result.payload.error || "No fue posible guardar."); return; }
+    if (!result.ok) {
+      // El servicio ya quedó en el catálogo: se deja elegido para reintentar sin duplicarlo.
+      if (createdConcept) { await loadCompany(id); setForm((current) => ({ ...current, conceptId: createdConcept.id, description })); }
+      if (result.payload.field) setFieldError({ [result.payload.field]: result.payload.error }); else setMessage(result.payload.error || "No fue posible guardar.");
+      return;
+    }
     setForm(null);
-    setMessage(form.id ? "Servicio actualizado." : "Servicio agregado.");
+    setMessage(form.id ? "Servicio actualizado." : createdConcept ? `Servicio «${createdConcept.name}» creado en el catálogo (${createdConcept.code}) y agregado.` : "Servicio agregado.");
     await loadCompany(id); await refreshCompanies();
   }
 
@@ -239,11 +262,22 @@ export default function CompanyServicesWorkspace() {
                 <Field label="Servicio o producto" error={fieldError.conceptId}>
                   <select value={form.conceptId} onChange={(event) => chooseConcept(event.target.value)} className="w-full rounded-lg border border-slate-300 p-2">
                     <option value="">Seleccionar del catálogo…</option>
+                    <option value={NEW_CONCEPT_OPTION}>+ Nuevo servicio (no está en el catálogo)</option>
                     {(data?.catalog || []).map((concept) => <option key={concept.id} value={concept.id}>{concept.name} · {concept.code}{concept.taxCategory === "UNDEFINED" ? " · IVA sin definir" : ""}</option>)}
                   </select>
                 </Field>
               )}
-              <Field label="Descripción en la factura" error={fieldError.description}><input value={form.description} onChange={setField("description")} className="w-full rounded-lg border border-slate-300 p-2" /></Field>
+              {!form.id && form.conceptId === NEW_CONCEPT_OPTION ? <div className="grid gap-4 rounded-xl border border-sky-200 bg-sky-50 p-4 md:col-span-2 md:grid-cols-3">
+                <p className="text-sm text-sky-900 md:col-span-3">Se crea en el catálogo con código automático y queda disponible para todas las empresas. El precio que indiques queda como precio de referencia.</p>
+                <Field label="Nombre del servicio" error={fieldError.newName}><input value={form.newName} onChange={setField("newName")} maxLength={120} placeholder="Ej.: Arriendo de barrera" className="w-full rounded-lg border border-slate-300 bg-white p-2" /></Field>
+                <Field label="Tipo" error={fieldError.newKind}>
+                  <select value={form.newKind} onChange={setField("newKind")} className="w-full rounded-lg border border-slate-300 bg-white p-2"><option value="SERVICE">Servicio</option><option value="PRODUCT">Producto</option></select>
+                </Field>
+                <Field label="IVA" error={fieldError.newTax}>
+                  <select value={form.newTax} onChange={setField("newTax")} className="w-full rounded-lg border border-slate-300 bg-white p-2"><option value="">Seleccionar…</option><option value="TAXABLE">Afecto a IVA</option><option value="EXEMPT">Exento</option></select>
+                </Field>
+              </div> : null}
+              <Field label="Descripción en la factura" error={fieldError.description}><input value={form.description} placeholder={form.conceptId === NEW_CONCEPT_OPTION ? "Si la dejas vacía, se usa el nombre" : undefined} onChange={setField("description")} className="w-full rounded-lg border border-slate-300 p-2" /></Field>
               <Field label="Cantidad" error={fieldError.quantity}><input value={form.quantity} onChange={setField("quantity")} inputMode="decimal" className="w-full rounded-lg border border-slate-300 p-2" /></Field>
               <Field label={`Precio unitario neto (${currency})`} error={fieldError.unitPrice}><input value={form.unitPrice} onChange={setField("unitPrice")} inputMode="decimal" placeholder="Ej.: 1,5625" className="w-full rounded-lg border border-slate-300 p-2" /></Field>
               <Field label="Desde" error={fieldError.validFrom}><input type="date" value={form.validFrom} onChange={setField("validFrom")} className="w-full rounded-lg border border-slate-300 p-2" /></Field>
