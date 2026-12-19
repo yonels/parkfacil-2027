@@ -73,7 +73,8 @@ test("pantalla: Eliminar solo en /cupones/eliminar, con diálogo propio y candad
   assert.doesNotMatch(client, /Editar/);
   // Crear: el formulario se abre una sola vez.
   assert.match(client, /if \(mode !== COUPON_PAGE_MODES\.CREATE \|\| !loaded \|\| !canManage \|\| createOpenedRef\.current\) return;/);
-  assert.match(read("../../app/cupones/crear/page.js"), /<CouponsClient mode="crear" \/>/);
+  // SOL-2026-12-18-002: /cupones/crear redirige a «Cupones» con el formulario abierto.
+  assert.match(read("../../app/cupones/crear/page.js"), /redirect\("\/cupones\?generar=1"\)/);
   assert.match(read("../../app/cupones/eliminar/page.js"), /<CouponsClient mode="eliminar" \/>/);
 });
 

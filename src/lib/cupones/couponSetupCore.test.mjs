@@ -101,3 +101,15 @@ test("pantalla y API usan el buscador nuevo", () => {
   const route = readFileSync(new URL("../../app/api/cupones/configurar/route.js", import.meta.url), "utf8");
   assert.match(route, /rut_number,rut_dv/);
 });
+
+test("activar módulo: botones al siguiente paso y Configurar abre la empresa pedida", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const modulePage = read("../../app/tarifas/modulos/cupones/page.js");
+  assert.match(modulePage, /Módulo activado para \$\{name\}\. Ya puede generar cupones\./);
+  assert.match(modulePage, /href=\{`\/cupones\?generar=1&empresa=\$\{encodeURIComponent\(activated\.companyId\)\}`\}[^>]*>Generar cupones</);
+  assert.match(modulePage, /\{fromSetup \? <Link href=\{`\/cupones\/configurar\?empresa=/);
+  assert.doesNotMatch(modulePage, /router\.push|window\.location\.href\s*=/);
+  const setup = read("../../components/cupones/CouponSetupClient.js");
+  assert.match(setup, /get\("empresa"\)/);
+  assert.match(setup, /exists\(wanted\) \? wanted :/);
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { LoaderCircle, Save } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import PageHeader from "@/components/ui/PageHeader";
@@ -55,6 +56,9 @@ export default function CouponModulePage() {
   const [stateReason, setStateReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
+  // SOL-2026-12-18-002: tras activar, botones al siguiente paso (sin salto automático).
+  const [activated, setActivated] = useState(null);
+  const [fromSetup, setFromSetup] = useState(false);
 
   const load = useCallback(async () => {
     const response = await authenticatedFetch("/api/cupones/modulo", { cache: "no-store" });
@@ -90,7 +94,7 @@ export default function CouponModulePage() {
   useEffect(() => {
     const companyId = new URLSearchParams(window.location.search).get("empresa");
     if (!companyId) return;
-    const timer = setTimeout(() => { setSelectedId(companyId); setScrollToDetail(true); }, 0);
+    const timer = setTimeout(() => { setSelectedId(companyId); setScrollToDetail(true); setFromSetup(true); }, 0);
     return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
@@ -101,7 +105,7 @@ export default function CouponModulePage() {
   }, [scrollToDetail, detail]);
 
   async function run(action, success) {
-    setBusy(true); setMessage(null);
+    setBusy(true); setMessage(null); setActivated(null);
     try {
       const response = await action();
       const body = await readJson(response);
@@ -125,7 +129,13 @@ export default function CouponModulePage() {
   };
   const setModuleState = async (enabled) => {
     const ok = await run(() => authenticatedFetch(`/api/cupones/modulo/${encodeURIComponent(selectedId)}/estado`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled, reason: stateReason }) }), enabled ? "Módulo activado." : "Módulo desactivado.");
-    if (ok) setStateReason("");
+    if (!ok) return;
+    setStateReason("");
+    if (enabled) {
+      const name = companies.find((company) => company.id === selectedId)?.name || selectedId;
+      setMessage({ type: "success", text: `Módulo activado para ${name}. Ya puede generar cupones.` });
+      setActivated({ companyId: selectedId });
+    }
   };
 
   return <AppShell title="Cupones y descuentos" description="Módulo adicional Off Street">
@@ -160,6 +170,11 @@ export default function CouponModulePage() {
           {detail.module?.enabled
             ? <button type="button" disabled={busy || stateReason.trim().length < 3} onClick={() => void setModuleState(false)} className="rounded-full border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">Desactivar módulo</button>
             : <button type="button" disabled={busy || stateReason.trim().length < 3} onClick={() => void setModuleState(true)} className="rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Activar módulo</button>}
+        </div> : null}
+        {activated?.companyId === selectedId && detail.module?.enabled ? <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-700">
+          <p className="flex-1">Módulo activado. Siguiente paso: generar los cupones.</p>
+          <Link href={`/cupones?generar=1&empresa=${encodeURIComponent(activated.companyId)}`} className="rounded-full bg-[#3150D8] px-4 py-2 text-sm font-semibold text-white">Generar cupones</Link>
+          {fromSetup ? <Link href={`/cupones/configurar?empresa=${encodeURIComponent(activated.companyId)}`} className="rounded-full border border-[#BFD2FF] bg-white px-4 py-2 text-sm font-semibold text-[#3150D8]">Volver a Configurar cupones</Link> : null}
         </div> : null}
 
         <form onSubmit={saveContract} className="space-y-3 rounded-2xl border border-slate-200 p-4">

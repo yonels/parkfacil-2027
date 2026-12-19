@@ -130,8 +130,9 @@ export const navigationItems = [
         activePrefix: "/cupones",
         children: [
           { href: "/cupones/configurar", label: "Configurar cupones" },
-          { href: "/cupones", label: "Consultar cupones" },
-          { href: "/cupones/crear", label: "Crear cupones" },
+          // SOL-2026-12-18-002: «Crear» y «Consultar» eran la misma pantalla; queda una
+          // sola opción «Cupones» (/cupones/crear redirige con el formulario abierto).
+          { href: "/cupones", label: "Cupones" },
           { href: "/cupones/eliminar", label: "Eliminar cupones" },
         ],
       },
