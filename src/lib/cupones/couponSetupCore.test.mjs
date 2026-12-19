@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildCouponSetup, santiagoToday, setupProgress, stepsForRole } from "./couponSetupCore.mjs";
+import { buildCouponSetup, couponSetupMatches, santiagoToday, setupProgress, stepsForRole } from "./couponSetupCore.mjs";
 
 const NOW = Date.parse("2026-12-18T15:00:00Z");
 const company = { id: "emp-1", trade_name: "Baech", enabled_products: ["OFF_STREET"] };
@@ -74,4 +74,30 @@ test("rutas: contratar y activar es solo Root, exige propuesta del CRM si se ind
   assert.match(nav, /\{ href: "\/cupones\/configurar", label: "Configurar cupones" \}/);
   const client = readFileSync(new URL("../../components/cupones/CouponsClient.js", import.meta.url), "utf8");
   assert.match(client, /params\.get\("generar"\) !== "1"/);
+});
+
+test("buscador: razón social, RUT, tildes y tiendas (SOL-2026-12-18-002)", () => {
+  const baech = buildCouponSetup({ company: { ...company, business_name: "RESTAURANTE SOCIEDAD BEACH LIMITADA", rut_number: "77884232", rut_dv: "k" }, merchants: [{ id: "m1", name: "Demo 3" }], now: NOW });
+  assert.equal(baech.businessName, "RESTAURANTE SOCIEDAD BEACH LIMITADA");
+  assert.equal(baech.rut, "77.884.232-K");
+  assert.equal(couponSetupMatches(baech, ""), true);
+  assert.equal(couponSetupMatches(baech, "restaurante"), true);
+  assert.equal(couponSetupMatches(baech, "Baech"), true);
+  assert.equal(couponSetupMatches(baech, "demo 3"), true);
+  assert.equal(couponSetupMatches(baech, "77.884.232-K"), true);
+  assert.equal(couponSetupMatches(baech, "77884232k"), true);
+  assert.equal(couponSetupMatches(baech, "884232"), true);
+  assert.equal(couponSetupMatches(baech, "clinica"), false);
+  assert.equal(couponSetupMatches(baech, "12345"), false);
+  const ramis = buildCouponSetup({ company: { id: "emp-2", trade_name: "Clínica Ramis", enabled_products: ["OFF_STREET"] }, now: NOW });
+  assert.equal(couponSetupMatches(ramis, "clinica"), true);
+  assert.equal(couponSetupMatches(ramis, "CLÍNICA"), true);
+  assert.equal(ramis.rut, "");
+});
+
+test("pantalla y API usan el buscador nuevo", () => {
+  const client = readFileSync(new URL("../../components/cupones/CouponSetupClient.js", import.meta.url), "utf8");
+  assert.match(client, /couponSetupMatches\(company, filter\)/);
+  const route = readFileSync(new URL("../../app/api/cupones/configurar/route.js", import.meta.url), "utf8");
+  assert.match(route, /rut_number,rut_dv/);
 });
