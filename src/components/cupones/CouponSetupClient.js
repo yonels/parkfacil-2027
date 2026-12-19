@@ -44,7 +44,10 @@ export default function CouponSetupClient() {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || "No fue posible cargar la configuración de cupones.");
       setData(body.data);
-      setSelected((current) => (body.data.companies.some((company) => company.id === current.companyId) ? current : { companyId: body.data.companies[0]?.id || "", storeId: "" }));
+      // ?empresa=<id> (SOL-2026-12-18-002, desde «Activar módulo»): abre esa empresa.
+      const wanted = new URLSearchParams(window.location.search).get("empresa") || "";
+      const exists = (id) => body.data.companies.some((company) => company.id === id);
+      setSelected((current) => (exists(current.companyId) ? current : { companyId: exists(wanted) ? wanted : body.data.companies[0]?.id || "", storeId: "" }));
     } catch (cause) { setError(cause.message); } finally { setLoading(false); }
   }, []);
   useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);

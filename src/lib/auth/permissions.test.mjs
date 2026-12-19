@@ -235,7 +235,9 @@ test("cupones: el ítem del menú está en el árbol Off Street y ya no en Admin
   const admin = nav.slice(nav.indexOf('label: "Administración"'));
   // SOL-2026-10-20-002: carpeta con Consultar, Crear y Eliminar.
   assert.match(offStreet, /href: "\/cupones",\s*label: "Cupones y descuentos",\s*icon: TicketPercent,\s*activePrefix: "\/cupones",/);
-  assert.match(offStreet, /\{ href: "\/cupones", label: "Consultar cupones" \},\s*\{ href: "\/cupones\/crear", label: "Crear cupones" \},\s*\{ href: "\/cupones\/eliminar", label: "Eliminar cupones" \},/);
+  // SOL-2026-12-18-002: «Crear» salió del menú (era la misma pantalla); queda «Cupones».
+  assert.match(offStreet, /\{ href: "\/cupones\/configurar", label: "Configurar cupones" \},[\s\S]*?\{ href: "\/cupones", label: "Cupones" \},\s*\{ href: "\/cupones\/eliminar", label: "Eliminar cupones" \},/);
+  assert.doesNotMatch(nav, /Crear cupones|Consultar cupones|href: "\/cupones\/crear"/);
   assert.doesNotMatch(nav, /Editar cupones/);
   assert.match(offStreet, /"\/pago-liberado", "\/cupones"\]/);
   assert.doesNotMatch(admin, /href: "\/cupones"/);
