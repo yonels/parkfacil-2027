@@ -91,6 +91,8 @@ export function buildCouponSetup({ company, module = null, contract = null, merc
   return {
     id: company.id,
     name: company.trade_name || company.business_name || company.name || company.id,
+    businessName: company.business_name || "",
+    rut: setupRut(company),
     offStreet,
     status,
     contract: contract ? { id: contract.id, version: contract.version, reference: contract.contractReference || "", crmProposalNumber: contract.crmProposalNumber || "", monthlyFeeUf: contract.monthlyFeeUf, startsAt: contract.startsAt, endsAt: contract.endsAt } : null,
@@ -98,6 +100,29 @@ export function buildCouponSetup({ company, module = null, contract = null, merc
     totals: { issued, delivered, redeemed },
     steps,
   };
+}
+
+// RUT de la empresa con puntos y guion (77.884.232-0); vacío si no viene.
+export function setupRut(company) {
+  const number = String(company?.rut_number ?? "").replace(/\D/g, "");
+  const dv = String(company?.rut_dv ?? "").trim().toUpperCase();
+  if (!number) return "";
+  return `${number.replace(/\B(?=(\d{3})+(?!\d))/g, ".")}${dv ? `-${dv}` : ""}`;
+}
+
+// Texto comparable: minúsculas y sin tildes («Clínica» = «clinica»).
+const fold = (value) => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+// Buscador de «Configurar cupones» (SOL-2026-12-18-002): nombre de fantasía, razón social,
+// RUT (con o sin puntos y guion) y nombre de tienda; sin distinguir mayúsculas ni tildes.
+export function couponSetupMatches(company, query) {
+  const text = fold(query).trim();
+  if (!text) return true;
+  const fields = [company?.name, company?.businessName, company?.rut, ...(company?.stores || []).map((store) => store?.name)];
+  if (fields.some((field) => fold(field).includes(text))) return true;
+  const digits = text.replace(/[^0-9k]/g, "");
+  if (digits.length < 3 || /[a-jl-z]/.test(text.replace(/[^a-z]/g, ""))) return false;
+  return fold(company?.rut).replace(/[^0-9k]/g, "").includes(digits);
 }
 
 // El administrador del cliente ve solo los pasos 5 y 6 (el resto es de Root).

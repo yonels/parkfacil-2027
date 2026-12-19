@@ -12,7 +12,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
 import { crmProposalLabel } from "@/lib/crm/crmProposalsCore.mjs";
 import { quickBenefitText, VALIDITY_PRESETS } from "@/lib/cupones/couponQuickCreate.mjs";
-import { setupProgress } from "@/lib/cupones/couponSetupCore.mjs";
+import { setupProgress, couponSetupMatches } from "@/lib/cupones/couponSetupCore.mjs";
 
 const LOOK = {
   ok: { chip: "✓ Completo", chipClass: "bg-emerald-100 text-emerald-800", num: "bg-emerald-700", box: "border-emerald-200 bg-white", dot: "bg-emerald-600", mark: "✓" },
@@ -51,8 +51,7 @@ export default function CouponSetupClient() {
 
   const isRoot = data?.isRoot === true;
   const companies = useMemo(() => {
-    const text = filter.trim().toLowerCase();
-    return (data?.companies || []).filter((company) => !text || company.name.toLowerCase().includes(text) || company.stores.some((store) => store.name.toLowerCase().includes(text)));
+    return (data?.companies || []).filter((company) => couponSetupMatches(company, filter));
   }, [data, filter]);
   const company = (data?.companies || []).find((item) => item.id === selected.companyId) || null;
   const store = company?.stores.find((item) => item.id === selected.storeId) || null;
@@ -67,11 +66,12 @@ export default function CouponSetupClient() {
       {data ? <div className="flex flex-wrap items-start gap-5">
         <aside className="w-full flex-[1_1_280px] space-y-2 rounded-3xl border bg-white p-4 md:max-w-[340px]">
           <p className="text-xs font-bold tracking-widest text-slate-500">{isRoot ? "EMPRESAS" : "MI EMPRESA"}</p>
-          {isRoot ? <label className="flex items-center gap-2 rounded-xl border px-3 py-2"><Search className="h-4 w-4 text-[#3150D8]"/><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Buscar empresa o tienda" className="w-full text-sm outline-none"/></label> : null}
+          {isRoot ? <label className="flex items-center gap-2 rounded-xl border px-3 py-2"><Search className="h-4 w-4 text-[#3150D8]"/><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Buscar empresa, razón social, RUT o tienda" className="w-full text-sm outline-none"/></label> : null}
           <div className="max-h-[70vh] space-y-2 overflow-y-auto pr-1">
             {companies.map((item) => <div key={item.id} className="space-y-1">
               <button type="button" onClick={() => setSelected({ companyId: item.id, storeId: "" })} className={`w-full rounded-2xl border px-3 py-2 text-left ${selected.companyId === item.id && !selected.storeId ? "border-[#3150D8] bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
                 <span className="block text-sm font-bold text-[#041E42]">{item.name}</span>
+                {item.businessName && item.businessName.toLowerCase() !== item.name.toLowerCase() ? <span className="block truncate text-xs text-slate-500" title={item.businessName}>{item.businessName}</span> : null}
                 <span className="mt-1.5 flex gap-1" aria-label={`${setupProgress(item.steps).done} de ${setupProgress(item.steps).total} pasos completos`}>{item.steps.map((step) => <i key={step.key} title={`${step.n} · ${step.name}`} className={`grid h-4 w-4 place-items-center rounded-[5px] text-[9px] font-extrabold not-italic text-white ${LOOK[step.state].dot}`}>{LOOK[step.state].mark}</i>)}</span>
               </button>
               {item.stores.map((itemStore) => <button key={itemStore.id} type="button" onClick={() => setSelected({ companyId: item.id, storeId: itemStore.id })} className={`ml-4 block w-[calc(100%-1rem)] rounded-xl border px-3 py-2 text-left text-sm ${selected.storeId === itemStore.id ? "border-[#3150D8] bg-blue-50" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>└ {itemStore.name} · {itemStore.issued} emitidos</button>)}

@@ -23,7 +23,7 @@ export async function GET(request) {
   const { db } = auth;
   const scope = (query, column = "company_id") => (isRoot ? query : query.eq(column, actor.companyId));
   const [companies, modules, contracts, merchants, coupons] = await Promise.all([
-    scope(db.from("companies").select("id,business_name,trade_name,enabled_products,status,relationship_type").eq("status", "active"), "id").order("trade_name"),
+    scope(db.from("companies").select("id,business_name,trade_name,rut_number,rut_dv,enabled_products,status,relationship_type").eq("status", "active"), "id").order("trade_name"),
     scope(db.from("coupon_company_modules").select("*")),
     scope(db.from("coupon_module_contracts").select("*").is("superseded_at", null)),
     scope(db.from("coupon_merchants").select("id,company_id,name,contact_email,status")),
