@@ -136,6 +136,22 @@ export function nextParkingCodeBatch(existingCodes = [], count = 100) {
   return batch;
 }
 
+// Empresas que pueden recibir un estacionamiento: la misma regla que exige
+// POST /api/estacionamientos (activa y de tipo cliente). currentCompanyId
+// conserva la empresa actual al editar, aunque hoy no cumpla la regla.
+export function companiesForParking(companies = [], currentCompanyId = "") {
+  return companies.filter((company) => (company.estado === "active" && company.tipoRelacion === "client") || (currentCompanyId && company.id === currentCompanyId));
+}
+
+// Motivo por el que una empresa (fila de companies) no puede recibir un
+// estacionamiento; null si puede.
+export function parkingCompanyRejection(company) {
+  if (!company) return { error: "No se encontró la empresa solicitada.", code: "RESOURCE_NOT_FOUND", status: 404 };
+  if (company.relationship_type !== "client") return { error: "Esta empresa no está registrada como cliente. Solo se pueden crear estacionamientos para empresas cliente.", code: "COMPANY_NOT_CLIENT", status: 409 };
+  if (company.status !== "active") return { error: "Esta empresa no está activa. Actívala antes de crear un estacionamiento.", code: "COMPANY_INACTIVE", status: 409 };
+  return null;
+}
+
 export function validateParkingInput(input, existingParkings = [], currentId = null) {
   const errors = {};
   const required = ["code", "name", "companyId", "type", "status", "address", "city"];

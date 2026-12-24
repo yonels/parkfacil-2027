@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { sanitizeParkingInput, STATE_LABELS, TYPE_LABELS, validateParkingInput } from "@/lib/estacionamientos.mjs";
+import { companiesForParking, sanitizeParkingInput, STATE_LABELS, TYPE_LABELS, validateParkingInput } from "@/lib/estacionamientos.mjs";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
 
 const empty = { code: "", name: "", companyId: "", companyName: "", type: "OFF_STREET", status: "DRAFT", address: "", city: "", country: "Chile", schedule: "", description: "", accessCount: 0, exitCount: 0 };
@@ -203,7 +203,7 @@ export default function EstacionamientoForm({ parking = null, structure = null, 
           )}
         </Field>
         <Field label="Nombre" error={errors.name}><input data-field="name" value={values.name} onChange={(e) => setValue("name", e.target.value)} className={inputClass()} /></Field>
-        <Field label="Empresa" error={errors.companyId}><select data-field="companyId" value={values.companyId} onChange={(e) => changeCompany(e.target.value)} className={inputClass()}><option value="">{values.companyName ? `Seleccionar (${values.companyName})` : "Seleccionar empresa"}</option>{companies.map((company) => <option key={company.id} value={company.id}>{company.nombreFantasia || company.razonSocial}</option>)}</select></Field>
+        <Field label="Empresa" error={errors.companyId}><select data-field="companyId" value={values.companyId} onChange={(e) => changeCompany(e.target.value)} className={inputClass()}><option value="">{values.companyName ? `Seleccionar (${values.companyName})` : "Seleccionar empresa"}</option>{companiesForParking(companies, parking?.companyId).map((company) => <option key={company.id} value={company.id}>{company.nombreFantasia || company.razonSocial}</option>)}</select></Field>
         <Field label="Modelo operacional" error={errors.type}><select data-field="type" value={values.type} disabled={typeLocked} onChange={(e) => changeType(e.target.value)} className={inputClass(typeLocked)}>{Object.entries(TYPE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>{typeLocked && <small className="text-slate-500">El modelo queda bloqueado cuando existe información operacional.</small>}</Field>
         <Field label="Estado" error={errors.status}><select data-field="status" value={values.status} onChange={(e) => setValue("status", e.target.value)} className={inputClass()}>{Object.entries(STATE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Dirección" error={errors.address}><input data-field="address" value={values.address} onChange={(e) => setValue("address", e.target.value)} className={inputClass()} /></Field>

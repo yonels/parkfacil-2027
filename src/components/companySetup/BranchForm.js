@@ -56,7 +56,7 @@ export default function BranchForm({ company, contract = null, onCancel, onCreat
     try {
       const response = await authenticatedFetch("/api/estacionamientos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(buildBranchPayload(branch, company, contract)) });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.code === "RESOURCE_NOT_FOUND" ? "La empresa no está activa como cliente: actívala antes de agregar una sucursal." : body.error || "No fue posible crear la sucursal.");
+      if (!response.ok) throw new Error(body.error || "No fue posible crear la sucursal.");
       await onCreated(company.id, body.data.id);
     } catch (error) {
       setRequestError(error.message);
