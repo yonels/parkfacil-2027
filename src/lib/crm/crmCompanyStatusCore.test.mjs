@@ -49,7 +49,7 @@ test("ambas rutas revisan la clave antes de leer la solicitud o la base", () => 
 });
 
 test("la migración mantiene a Root con usuario y al CRM con correo", () => {
-  const sql = read("../../../supabase/migrations/20261224210000_company_status_events_crm_origin.sql");
+  const sql = read("../../../supabase/migrations/20261224211142_company_status_events_crm_origin.sql");
   assert.match(sql, /origin = 'ROOT' and actor_id is not null/);
   assert.match(sql, /p_origin text default 'ROOT'/);
   assert.match(sql, /revoke all on function public\.set_company_service_status/);
