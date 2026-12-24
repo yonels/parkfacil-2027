@@ -24,7 +24,7 @@ export function normalizeCrmContracts(body) {
         rut: rut ? formatRut(rut) : clean(item.rut), rutValid: Boolean(rut),
         businessName: clean(item.razonSocial), businessActivity: clean(item.giro), contactEmail: clean(item.correo), mobilePhone: clean(item.telefono),
         address: clean(item.direccion), district: clean(item.comuna), city: clean(item.ciudad), region: clean(item.region),
-        representative: clean(item.representante),
+        representative: clean(item.representante), representativeEmail: clean(item.representanteCorreo),
         plan: Object.hasOwn(PLAN_BY_CRM, String(item.plan)) ? PLAN_BY_CRM[item.plan] : "", contractPlan: clean(item.planContrato),
         spaces: Number.isSafeInteger(item.plazas) && item.plazas > 0 ? item.plazas : null,
         parking: { name: clean(site.nombre), address: clean(site.direccion), district: clean(site.comuna), city: clean(site.ciudad), region: clean(site.region) },
@@ -55,7 +55,7 @@ export function draftFromContract(contract) {
   return {
     ...base,
     company: {
-      ...base.company, rut: contract.rut, businessName: contract.businessName, businessActivity: contract.businessActivity, contactEmail: contract.contactEmail,
+      ...base.company, rut: contract.rut, businessName: contract.businessName, businessActivity: contract.businessActivity, contactEmail: contract.contactEmail, representativeEmail: contract.representativeEmail || "",
       mobilePhone: contract.mobilePhone, address: contract.address, district: contract.district, city: contract.city, region: contract.region, plan: contract.plan,
     },
     parking: { ...base.parking, name: site.name, address: site.address, district: site.district, city: site.city, region: site.region },

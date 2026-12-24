@@ -181,3 +181,11 @@ test("resendCompanyEnrollment: actualiza el reporte de claves solo para operador
   assert.equal("recovery_email" in byUser["u-admin"], false, "no reemplaza un correo ya definido");
   assert.equal(byUser["u-op1"].recovery_email, "info@cliente.cl");
 });
+
+test("reenvío: el representante legal recibe también las claves nuevas (SOL-2026-12-24-002)", async () => {
+  let mail;
+  const result = await resendCompanyEnrollment({ supabase: createSupabase({ company: { ...COMPANY, commercial_plan: "ESSENTIAL" } }), companyId: "emp-1", requestedBy: "root-1", representativeEmail: "gerencia@cliente.cl", sendMail: async (payload) => { mail = payload; return { ok: true }; } });
+  assert.equal(mail.cc, "gerencia@cliente.cl");
+  assert.equal(result.enrollment.copyEmail, "gerencia@cliente.cl");
+  assert.match(mail.html, /ParkFacil Start/);
+});

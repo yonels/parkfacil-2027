@@ -32,7 +32,7 @@ export const RESEND_COOLDOWN_SECONDS = 10;
 export const INITIAL_ACCOUNTS_WINDOW_MS = 5 * 60 * 1000;
 
 async function loadCompany(supabase, companyId) {
-  const result = await supabase.from("companies").select("id,business_name,email,created_at").eq("id", companyId).maybeSingle();
+  const result = await supabase.from("companies").select("id,business_name,email,created_at,commercial_plan").eq("id", companyId).maybeSingle();
   if (result.error) throw new CompanyEnrollmentResendError("No fue posible obtener la empresa.", 500, "COMPANY_READ_FAILED");
   if (!result.data) throw new CompanyEnrollmentResendError("No se encontró la empresa solicitada.", 404, "COMPANY_NOT_FOUND");
   return result.data;
@@ -49,6 +49,12 @@ async function loadInitialAccounts(supabase, company) {
   const initial = (result.data || []).filter((member) => new Date(member.created_at).getTime() <= limit);
   if (!initial.length) throw new CompanyEnrollmentResendError("La empresa no tiene cuentas iniciales para reenviar. Genera las claves desde Usuarios.", 409, "NO_ACCOUNTS");
   return initial;
+}
+
+// Estacionamiento inicial, para el resumen del correo. Si no se puede leer, el correo sale sin él.
+async function loadInitialParking(supabase, companyId) {
+  const result = await supabase.from("parkings").select("code,name,address,district,city").eq("company_id", companyId).order("created_at").limit(1);
+  return result.error ? null : result.data?.[0] || null;
 }
 
 async function checkCooldown(supabase, companyId, cooldownSeconds) {
@@ -101,10 +107,12 @@ function accountLabel(role, operatorIndex) {
 // requestedBy: userId del platform_admin (Root) real que pidió el reenvío
 // -- se audita en company_enrollment_notifications (§6), nunca se usa para
 // autorizar (eso ya lo hizo requirePlatformAdmin antes de llegar aquí).
-export async function resendCompanyEnrollment({ supabase, companyId, requestedBy, sendMail, saveCredential, cooldownSeconds = RESEND_COOLDOWN_SECONDS }) {
+export async function resendCompanyEnrollment({ supabase, companyId, requestedBy, representativeEmail = "", sendMail, saveCredential, cooldownSeconds = RESEND_COOLDOWN_SECONDS }) {
   const company = await loadCompany(supabase, companyId);
   const members = await loadInitialAccounts(supabase, company);
   await checkCooldown(supabase, companyId, cooldownSeconds);
+
+  const parking = await loadInitialParking(supabase, companyId);
 
   const provisionedAccounts = [];
   let operatorCount = 0;
@@ -131,11 +139,14 @@ export async function resendCompanyEnrollment({ supabase, companyId, requestedBy
     accounts: provisionedAccounts,
     requestedBy,
     isResend: true,
+    representativeEmail,
+    parking,
+    plan: company.commercial_plan,
     sendMail,
   });
 
   return {
     accounts: provisionedAccounts.map(({ password: _password, ...account }) => ({ ...account, mustChangePassword: true })),
-    enrollment: { emailSent: enrollment.ok, error: enrollment.ok ? null : enrollment.error },
+    enrollment: { emailSent: enrollment.ok, copyEmail: enrollment.copyEmail, error: enrollment.ok ? null : enrollment.error },
   };
 }

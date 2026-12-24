@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, BookOpen, Check, Lock, LogOut, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
+import { enrollmentCopyEmail } from "@/lib/companyContactCore.mjs";
 import { SETUP_STEPS } from "@/lib/companySetup/companySetupCore.mjs";
 import { STEP_COLORS, STEP_GUIDES } from "@/lib/companySetup/companySetupGuide.mjs";
 import { buildCompanyCreatePayload, canOpenWizardStep, COMPANY_PLAN_OPTIONS, currentWizardStep, defaultParkingCode, emptyWizardDraft, formatRut, parseRut, validateDraftStep } from "@/lib/companySetup/companySetupWizardCore.mjs";
@@ -251,7 +252,7 @@ export default function CompanySetupWizard({ companies, onReload, onExit, onAddB
               <div className="mx-6 mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
                 <p className="font-bold">✅ Empresa creada: estacionamiento {parkingSetup.code} en Borrador y 3 cuentas.</p>
                 <ul className="mt-1 list-disc pl-5">{draft.createdAccounts.map((account) => <li key={account.username}>{account.label}: {account.fullName} · usuario <b>{account.username}</b></li>)}</ul>
-                <p className="mt-1">{draft.enrollment?.emailSent ? `Las claves se enviaron a ${draft.company.contactEmail}.` : "El correo con las claves no se pudo enviar: reenvíalo desde la ficha de la empresa («Enrolamiento»)."}</p>
+                <p className="mt-1">{draft.enrollment?.emailSent ? `Las claves se enviaron a ${draft.company.contactEmail}${draft.enrollment.copyEmail ? `, con copia a ${draft.enrollment.copyEmail}` : ""}.` : "El correo con las claves no se pudo enviar: reenvíalo desde la ficha de la empresa («Enrolamiento»)."}</p>
               </div>
             ) : null}
 
@@ -325,6 +326,7 @@ function DraftStep({ step, draft, errors, setField }) {
       <Block icon="📞" title="Contacto">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id="contactEmail" type="email" label="Correo de contacto" value={c.contactEmail} onChange={(value) => setField("company", "contactEmail", value)} error={errors.contactEmail} placeholder="Ej.: contacto@empresa.cl" help="Aquí llegan los usuarios y claves de las 3 cuentas." />
+          <Field id="representativeEmail" type="email" label="Correo del representante legal" optional value={c.representativeEmail} onChange={(value) => setField("company", "representativeEmail", value)} error={errors.representativeEmail} placeholder="Ej.: gerencia@empresa.cl" help="Recibe copia completa del correo, con los usuarios y claves." />
           <Field id="mobilePhone" type="tel" label="Móvil" optional value={c.mobilePhone} onChange={(value) => setField("company", "mobilePhone", value)} error={errors.mobilePhone} placeholder="Ej.: +56 9 1234 5678" />
         </div>
       </Block>
@@ -380,7 +382,7 @@ function DraftStep({ step, draft, errors, setField }) {
           <li>La empresa {c.businessName ? <b>{c.businessName}</b> : null}.</li>
           <li>El estacionamiento {p.name ? <b>{p.name}</b> : null} ({defaultParkingCode(c.rut) || "código según RUT"}) en Borrador: todavía no aparece en el POS.</li>
           <li>1 administrador y 2 operadores con usuario y clave generados por el sistema.</li>
-          <li>Un correo a <b>{c.contactEmail || "el correo de contacto"}</b> con los usuarios y claves.</li>
+          <li>Un correo a <b>{c.contactEmail || "el correo de contacto"}</b>{enrollmentCopyEmail(c.representativeEmail, c.contactEmail) ? <>, con copia al representante legal (<b>{enrollmentCopyEmail(c.representativeEmail, c.contactEmail)}</b>),</> : null} con los usuarios y claves.</li>
         </ul>
       </div>
     </>

@@ -34,3 +34,9 @@ export function normalizeWebsiteUrl(value) {
     return { ok: false, value: "", error: "La URL del sitio web no es válida." };
   }
 }
+
+// Correo del representante legal que recibe copia; "" si no hay o es el mismo del contacto.
+export function enrollmentCopyEmail(representativeEmail, contactEmail) {
+  const copy = String(representativeEmail || "").trim().toLowerCase();
+  return copy && copy !== String(contactEmail || "").trim().toLowerCase() ? copy : "";
+}

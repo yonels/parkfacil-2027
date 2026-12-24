@@ -86,3 +86,14 @@ test("criterio 6: la ruta exige Root antes de consultar y solo lee", async () =>
   const server = await readFile(new URL("../crm/crmContractsServer.js", import.meta.url), "utf8");
   assert.doesNotMatch(server, /\.(insert|update|upsert|delete)\(/);
 });
+
+test("el correo del representante llega desde el contrato, se puede corregir y viaja al crear (copia del correo)", () => {
+  const [contract] = normalizeCrmContracts({ contratos: [raw({ representanteCorreo: "gerencia@demo.cl", plazas: 80 })] });
+  const draft = draftFromContract(contract);
+  assert.equal(draft.company.representativeEmail, "gerencia@demo.cl");
+  assert.equal(buildCompanyCreatePayload(draft).representativeEmail, "gerencia@demo.cl");
+  assert.equal(buildCompanyCreatePayload(draft).contractedSpaces, 80);
+  assert.ok(validateDraftStep(1, { ...draft, company: { ...draft.company, representativeEmail: "malo" } }).representativeEmail);
+  assert.equal(validateDraftStep(1, { ...draft, company: { ...draft.company, representativeEmail: "" } }).representativeEmail, undefined);
+  assert.equal(draftFromContract(normalizeCrmContracts({ contratos: [raw()] })[0]).company.representativeEmail, "");
+});
