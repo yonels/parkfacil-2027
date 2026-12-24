@@ -63,9 +63,10 @@ export async function POST(request, { params }) {
     }
 
     if (input.supervisorId) await requireSupervisorForParking(db, context, parking, input.supervisorId);
+    // Un turno abierto solo impide ABRIR otro: programar uno futuro sí se permite (igual que al editar).
     const open = await db.from("operator_shifts").select("operator_id,status").eq("operator_id", input.operatorId).in("status", ["OPEN", "CLOSING"]);
     if (open.error) throw open.error;
-    if (!canOpenShift((open.data || []).map((item) => ({ operatorId: item.operator_id, status: item.status })), input.operatorId)) return NextResponse.json({ error: "El operador ya tiene un turno abierto.", code: "OPERATOR_SHIFT_CONFLICT" }, { status: 409 });
+    if (["OPEN", "CLOSING"].includes(input.status) && !canOpenShift((open.data || []).map((item) => ({ operatorId: item.operator_id, status: item.status })), input.operatorId)) return NextResponse.json({ error: "El operador ya tiene un turno abierto. Ciérralo antes de abrir otro.", code: "OPERATOR_SHIFT_CONFLICT" }, { status: 409 });
     const row = {
       operator_id: input.operatorId,
       parking_id: parking.id,
