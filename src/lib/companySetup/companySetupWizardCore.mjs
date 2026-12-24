@@ -13,16 +13,35 @@ import { isValidContactEmail, normalizeChileanMobile } from "../companyContactCo
 
 const text = (value) => String(value ?? "").trim();
 
+// Planes que acepta POST /api/empresas; la etiqueta incluye el nombre comercial.
+export const COMPANY_PLAN_OPTIONS = [
+  { value: "Esencial", label: "Esencial (ParkFacil Start)" },
+  { value: "Profesional", label: "Profesional (ParkFacil Business)" },
+  { value: "Enterprise", label: "Enterprise (ParkFacil Enterprise)" },
+  { value: "Personalizado", label: "Personalizado" },
+];
+
 export function emptyWizardDraft() {
   return {
     done: { 1: false, 2: false, 3: false },
-    company: { rut: "", businessName: "", tradeName: "", businessActivity: "", contactEmail: "", mobilePhone: "", address: "", district: "", city: "" },
-    parking: { name: "", address: "", district: "", city: "" },
+    company: { rut: "", businessName: "", tradeName: "", businessActivity: "", contactEmail: "", mobilePhone: "", address: "", district: "", city: "", region: "", plan: "" },
+    parking: { name: "", address: "", district: "", city: "", region: "" },
     users: { administrator: "", operator1: "", operator2: "" },
     createdCompanyId: null,
     createdAccounts: null,
     enrollment: null,
+    origin: null, // contrato del CRM (alta asistida); null = creación manual
   };
+}
+
+// Borrador guardado → borrador completo: los guardados antes de un campo nuevo
+// (p. ej. el plan) lo reciben vacío.
+export function restoreWizardDraft(stored) {
+  if (!stored || typeof stored !== "object") return null;
+  const base = emptyWizardDraft();
+  const merged = { ...base, ...stored };
+  for (const section of ["done", "company", "parking", "users"]) merged[section] = { ...base[section], ...(stored[section] || {}) };
+  return merged;
 }
 
 // Acepta «76.543.210-3», «76543210-3» o «765432103».
@@ -57,10 +76,11 @@ export function validateCompanyStep(company, existingRuts = []) {
   const rut = parseRut(company?.rut);
   if (!text(company?.rut)) errors.rut = "Escribe el RUT de la empresa.";
   else if (!rut) errors.rut = "Ese RUT no es válido. Revisa el dígito verificador.";
-  else if (existingRuts.includes(formatRut(rut))) errors.rut = "Ya existe una empresa con ese RUT. Búscala en «Cuentas existentes».";
+  else if (existingRuts.includes(formatRut(rut))) errors.rut = "Ya existe una empresa con ese RUT. No se puede crear otra, pero sí agregarle una sucursal.";
   if (!text(company?.businessName)) errors.businessName = "Escribe la razón social, tal como aparece en el SII.";
   if (!text(company?.businessActivity)) errors.businessActivity = "Escribe el giro.";
   if (!isValidContactEmail(company?.contactEmail)) errors.contactEmail = "Escribe un correo válido: ahí llegan los usuarios y claves.";
+  if (!COMPANY_PLAN_OPTIONS.some((option) => option.value === company?.plan)) errors.plan = "Elige el plan contratado.";
   if (text(company?.mobilePhone) && !normalizeChileanMobile(company.mobilePhone).ok) errors.mobilePhone = "El móvil debe tener el formato +56 9 XXXX XXXX.";
   return errors;
 }
@@ -88,6 +108,13 @@ export function validateDraftStep(step, draft, existingRuts = []) {
   return {};
 }
 
+// Nota interna que deja constancia del contrato en la empresa o la sucursal;
+// con ella el contrato sale de «Por habilitar» (assistedSetupCore.mjs).
+export function contractNote(origin) {
+  if (!origin?.number) return "";
+  return `Contrato CRM ${origin.number}${origin.requestId ? ` · Solicitud web ${origin.requestId}` : ""}`;
+}
+
 // Cuerpo para POST /api/empresas (mismo contrato que «Crear empresa»).
 export function buildCompanyCreatePayload(draft) {
   const rut = parseRut(draft.company.rut);
@@ -103,7 +130,13 @@ export function buildCompanyCreatePayload(draft) {
     address: text(draft.company.address),
     district: text(draft.company.district),
     city: text(draft.company.city),
+    region: text(draft.company.region),
     country: "Chile",
+    plan: text(draft.company.plan),
+    ...(draft.origin?.number ? {
+      legalRepresentative: text(draft.origin.representative),
+      notes: contractNote(draft.origin),
+    } : {}),
     products: ["OFF_STREET"],
     administrator: { fullName: text(draft.users.administrator) },
     operators: [{ fullName: text(draft.users.operator1) }, { fullName: text(draft.users.operator2) }],
@@ -113,6 +146,7 @@ export function buildCompanyCreatePayload(draft) {
       address: text(draft.parking.address),
       district: text(draft.parking.district),
       city: text(draft.parking.city),
+      region: text(draft.parking.region),
     },
   };
 }

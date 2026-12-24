@@ -4,7 +4,7 @@ import { buildCompanyCreatePayload, canOpenWizardStep, currentWizardStep, defaul
 
 const filledDraft = () => {
   const draft = emptyWizardDraft();
-  draft.company = { rut: "76.543.210-3", businessName: "Comercial Los Andes SpA", tradeName: "", businessActivity: "Estacionamientos", contactEmail: "Contacto@Andes.cl", mobilePhone: "912345678", address: "Av. Libertad 1850", district: "Viña del Mar", city: "Viña del Mar" };
+  draft.company = { rut: "76.543.210-3", businessName: "Comercial Los Andes SpA", tradeName: "", businessActivity: "Estacionamientos", contactEmail: "Contacto@Andes.cl", mobilePhone: "912345678", address: "Av. Libertad 1850", district: "Viña del Mar", city: "Viña del Mar", region: "Valparaíso", plan: "Esencial" };
   draft.parking = { name: "Estacionamiento Centro", address: "Av. Libertad 1850", district: "Viña del Mar", city: "Viña del Mar" };
   draft.users = { administrator: "Carlos Rojas", operator1: "Juan Pérez", operator2: "Ana Soto" };
   return draft;
@@ -21,7 +21,7 @@ test("RUT: acepta con o sin puntos y guion, rechaza dígito verificador incorrec
 });
 
 test("paso 1: datos obligatorios, correo, móvil y RUT repetido", () => {
-  assert.deepEqual(Object.keys(validateCompanyStep(emptyWizardDraft().company)).sort(), ["businessActivity", "businessName", "contactEmail", "rut"]);
+  assert.deepEqual(Object.keys(validateCompanyStep(emptyWizardDraft().company)).sort(), ["businessActivity", "businessName", "contactEmail", "plan", "rut"]);
   assert.deepEqual(validateCompanyStep(filledDraft().company), {});
   assert.match(validateCompanyStep({ ...filledDraft().company, mobilePhone: "123" }).mobilePhone, /\+56 9/);
   assert.match(validateCompanyStep(filledDraft().company, ["76.543.210-3"]).rut, /Ya existe/);
