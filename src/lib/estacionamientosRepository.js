@@ -60,7 +60,10 @@ export async function getParking(supabase, identifier, scope = {}) {
 // elige un código AVAILABLE, nunca lo escribe.
 // ============================================================
 
+// Repone ANTES de listar (SOL-2026-12-24-002): si solo se repusiera al asignar,
+// un catálogo sin códigos libres nunca volvería a tenerlos.
 export async function listAvailableParkingCodes(db) {
+  await replenishParkingCodesIfLow(db);
   const { data, error } = await db.from("parking_code_catalog").select("id,code").eq("status", "AVAILABLE").order("code");
   if (error) throw error;
   return data || [];
