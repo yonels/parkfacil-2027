@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { resendCompanyEnrollment, CompanyEnrollmentResendError, RESEND_COOLDOWN_SECONDS } from "./companyEnrollmentResendCore.mjs";
 
-const COMPANY = { id: "emp-1", business_name: "Parkfacil SpA", email: "info@cliente.cl" };
+const COMPANY = { id: "emp-1", business_name: "Parkfacil SpA", email: "info@cliente.cl", created_at: "2026-12-01T12:00:00Z" };
 const MEMBERS = [
-  { user_id: "u-admin", company_id: "emp-1", full_name: "Ana Pérez", role: "company_admin" },
-  { user_id: "u-op1", company_id: "emp-1", full_name: "Beto Soto", role: "operator" },
-  { user_id: "u-op2", company_id: "emp-1", full_name: "Carla Díaz", role: "operator" },
+  { user_id: "u-admin", company_id: "emp-1", full_name: "Ana Pérez", role: "company_admin", created_at: "2026-12-01T12:00:05Z" },
+  { user_id: "u-op1", company_id: "emp-1", full_name: "Beto Soto", role: "operator", created_at: "2026-12-01T12:00:05Z" },
+  { user_id: "u-op2", company_id: "emp-1", full_name: "Carla Díaz", role: "operator", created_at: "2026-12-01T12:00:05Z" },
 ];
 
 function createSupabase({ company = COMPANY, members = MEMBERS, lastNotificationAt = null, authEmailByUser = {} } = {}) {
@@ -161,4 +161,23 @@ test("resendCompanyEnrollment: cuenta creada con email real (pre-existente al mo
   const result = await resendCompanyEnrollment({ supabase, companyId: "emp-1", requestedBy: "root-1", sendMail: async () => ({ ok: true }) });
   const admin = result.accounts.find((a) => a.role === "company_admin");
   assert.equal(admin.username, "admin@clinicaramis.cl");
+});
+
+test("resendCompanyEnrollment: una cuenta agregada después conserva su clave (SOL-2026-12-24-002)", async () => {
+  const later = { user_id: "u-op3", company_id: "emp-1", full_name: "Dora Paz", role: "operator", created_at: "2026-12-10T09:00:00Z" };
+  const supabase = createSupabase({ members: [...MEMBERS, later] });
+  const result = await resendCompanyEnrollment({ supabase, companyId: "emp-1", requestedBy: "root-1", sendMail: async () => ({ ok: true }) });
+  assert.equal(result.accounts.length, 3);
+  assert.equal("u-op3" in supabase.updatedPasswords, false);
+});
+
+test("resendCompanyEnrollment: actualiza el reporte de claves solo para operadores y completa el correo de recuperación", async () => {
+  const members = [{ ...MEMBERS[0], recovery_email: "propio@cliente.cl" }, MEMBERS[1], MEMBERS[2]];
+  const supabase = createSupabase({ members });
+  const saved = [];
+  await resendCompanyEnrollment({ supabase, companyId: "emp-1", requestedBy: "root-1", sendMail: async () => ({ ok: true }), saveCredential: async (values) => saved.push(values) });
+  assert.deepEqual(saved.map((item) => [item.userId, item.password]), ["u-op1", "u-op2"].map((id) => [id, supabase.updatedPasswords[id]]));
+  const byUser = Object.fromEntries(supabase.memberUpdates.map((item) => [item.userId, item.values]));
+  assert.equal("recovery_email" in byUser["u-admin"], false, "no reemplaza un correo ya definido");
+  assert.equal(byUser["u-op1"].recovery_email, "info@cliente.cl");
 });

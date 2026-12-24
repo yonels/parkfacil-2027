@@ -20,6 +20,8 @@ const PUBLIC_PATHS = new Set([
   "/sw.js",
 ]);
 
+const CHANGE_PASSWORD_PATH = "/cambiar-clave";
+
 function isPosPath(pathname) {
   return pathname === "/pos" || pathname.startsWith("/pos/");
 }
@@ -87,6 +89,14 @@ export async function proxy(request) {
     // Módulo Cupones (SOL-2026-10-19-002, etapa C): el estado de la empresa se
     // consulta solo para /cupones, así el resto de las pantallas no paga la consulta.
     const context = await withCouponModuleStatus(await getAuthenticatedContext(request), request.nextUrl.pathname);
+    // Clave temporal (SOL-2026-12-24-002): nada más se abre hasta cambiarla.
+    const changingPassword = request.nextUrl.pathname === CHANGE_PASSWORD_PATH;
+    if (context.mustChangePassword !== true && changingPassword) return NextResponse.redirect(new URL("/", request.url));
+    if (context.mustChangePassword) {
+      const response = changingPassword ? NextResponse.next() : NextResponse.redirect(new URL(CHANGE_PASSWORD_PATH, request.url));
+      response.headers.set("cache-control", "no-store");
+      return response;
+    }
     if (!canAccessPath(context, request.nextUrl.pathname) || !canOpenPosTerminal(context)) return forbidden(context);
     return allowPosPath(request.nextUrl.pathname);
   } catch (error) {

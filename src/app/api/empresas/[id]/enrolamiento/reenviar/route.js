@@ -3,6 +3,7 @@ import { getSupabaseAdminClient } from "@/lib/supabaseServer";
 import { authorizeApiRequest, authorizationErrorResponse } from "@/lib/auth/apiAuthorization";
 import { requirePlatformAdmin } from "@/lib/auth/apiAuthorizationCore.mjs";
 import { resendCompanyEnrollment, CompanyEnrollmentResendError } from "@/lib/companyEnrollmentResendCore.mjs";
+import { saveOperatorCredential } from "@/lib/operatorCredentialServer";
 
 // Reenvío de enrolamiento (DECISIÓN APROBADA 2026-09-10): rota la clave de
 // las cuentas iniciales (administrador + operadores) y reenvía el correo al
@@ -18,7 +19,7 @@ export async function POST(request, { params }) {
   const db = getSupabaseAdminClient();
 
   try {
-    const result = await resendCompanyEnrollment({ supabase: db, companyId: id, requestedBy: authorization.context.userId });
+    const result = await resendCompanyEnrollment({ supabase: db, companyId: id, requestedBy: authorization.context.userId, saveCredential: (values) => saveOperatorCredential(db, values) });
     return NextResponse.json(result, { status: result.enrollment.emailSent ? 200 : 502 });
   } catch (error) {
     if (error instanceof CompanyEnrollmentResendError) {
