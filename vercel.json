@@ -16,6 +16,7 @@
   "git": {
     "deploymentEnabled": {
       "feature/recaudacion-total-mes": false,
+      "feature/pago-liberado-e3": false,
       "fix/cupones-imprimir-lote": false,
       "fix/cupones-administrar": false,
       "fix/cupones-ver-contratacion": false,

@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
+import { IMPORT_COLUMNS } from "../src/lib/releasedPlates/releasedPlateCore.mjs";
 
 const apiUrl = process.env.LOCAL_SUPABASE_URL || "http://127.0.0.1:54321";
-const serviceKey = process.env.LOCAL_SUPABASE_SERVICE_KEY;
+const serviceKey = process.env.LOCAL_SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 const appUrl = process.env.LOCAL_APP_URL || "http://127.0.0.1:3060";
 assert(serviceKey, "LOCAL_SUPABASE_SERVICE_KEY es requerida");
 assert(/^http:\/\/(127\.0\.0\.1|localhost)/.test(apiUrl) && /^http:\/\/(127\.0\.0\.1|localhost|[a-z]+\.localhost)/.test(appUrl), "Solo local");
@@ -24,6 +25,7 @@ const out = { checks: {} };
 const check = (name, value) => { out.checks[name] = value; };
 // JPEG mínimo válido (1×1) para la foto obligatoria de la patente liberada.
 const PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=";
+const sheetDate = (days) => { const [d] = toLocal(Date.now() + days * 86400000).split("T"); return `${d.split("-").reverse().join("-")} 08:00`; };
 const letters = () => Array.from({ length: 4 }, () => "BCDFGHJKLPRSTVWXYZ"[Math.floor(Math.random() * 18)]).join("");
 
 async function user(email, role, parkingId) {
@@ -148,12 +150,12 @@ try {
   check("eliminarRestaurar", `${deleted.body?.data?.status} → ${restored.body?.data?.status}`);
   const plate3 = `${letters()}${String(Math.floor(Math.random() * 90) + 10)}`;
   const rows = [
-    [plate3, "01-11-2026 08:00", "30-11-2026 20:00", "Importada", "12.345.678-5", "+56 9 1234 5678", "i@c.cl", "Convenio", "maximo", "10"],
+    [plate3, sheetDate(-1), sheetDate(20), "Importada", "12.345.678-5", "+56 9 1234 5678", "i@c.cl", "Convenio", "maximo", "10"],
     [plate, "01-11-2026 08:00", "02-11-2026 08:00", "X", "12.345.678-9", "+56 9 1234 5678", "x@c.cl", "Y", "", ""],
   ];
-  const dry = await call(adminUser.token, "/api/pago-liberado/patentes/importar", { method: "POST", body: { rows, dryRun: true } });
+  const dry = await call(adminUser.token, "/api/pago-liberado/patentes/importar", { method: "POST", body: { header: IMPORT_COLUMNS, rows, dryRun: true } });
   check("importarValidacion", dry.body.data.results.map((r) => r.error || "OK").join(" | "));
-  const imported = await call(adminUser.token, "/api/pago-liberado/patentes/importar", { method: "POST", body: { rows } });
+  const imported = await call(adminUser.token, "/api/pago-liberado/patentes/importar", { method: "POST", body: { header: IMPORT_COLUMNS, rows } });
   check("importar", `${imported.status} creadas=${imported.body?.data?.created} rechazadas=${imported.body?.data?.rejected?.length}`);
 
   // Módulo desactivado: el POS cobra normal.
