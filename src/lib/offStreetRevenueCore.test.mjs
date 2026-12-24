@@ -130,3 +130,10 @@ test("monthDateRange: mes completo, febrero bisiesto y mes en curso Chile por de
   assert.equal(isValidIsoMonth("2026-13"), false);
   assert.equal(isValidIsoMonth("2026-1"), false);
 });
+
+test("toRevenueTransactionRow marca Pago liberado solo cuando la estadía tiene autorización", () => {
+  const stay = { id: "s1", code: "ING-1", license_plate: "CXPY93", status: "PAID", exit_at: "2026-10-29T15:00:00.000Z", payment_method: "CASH", total_amount: 270 };
+  assert.equal(toRevenueTransactionRow(stay).releasedPayment, false);
+  assert.equal(toRevenueTransactionRow({ ...stay, released_plate_authorization_id: "a1" }).releasedPayment, true);
+  assert.equal(toRevenueTransactionRow({ ...stay, released_payment_authorization_id: "c1" }).releasedPayment, true);
+});

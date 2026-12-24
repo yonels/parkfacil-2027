@@ -25,13 +25,15 @@ export async function GET(request) {
     const url = new URL(request.url);
     const activity = url.searchParams.get("activity") || null;
     const parkingId = url.searchParams.get("parkingId") || null;
+    const companyId = url.searchParams.get("companyId") || null;
     const dateFrom = url.searchParams.get("dateFrom") || null;
     const dateTo = url.searchParams.get("dateTo") || null;
     const paymentMethod = url.searchParams.get("paymentMethod") || null;
+    const cardType = url.searchParams.get("cardType") || null;
     const page = url.searchParams.get("page");
     const pageSize = url.searchParams.get("pageSize");
 
-    const validation = validateReportFilters({ activity, dateFrom, dateTo, paymentMethod });
+    const validation = validateReportFilters({ activity, dateFrom, dateTo, paymentMethod, cardType });
     if (!validation.ok) return fail(validation.message, 400, { code: "INVALID_FILTERS" });
 
     // Mismo aislamiento por empresa/estacionamiento que /api/estacionamientos
@@ -39,13 +41,15 @@ export async function GET(request) {
     // ruta, y se pasa ya resuelto a searchActivityReport (ver comentario en
     // posStaysService.js sobre por qué esa función no importa
     // estacionamientosRepository directamente).
-    const scopedParkings = await listParkings(authorization.db, authorization.scope);
+    // Empresa elegida en el Dashboard General: recorta dentro del alcance permitido.
+    const scopedParkings = (await listParkings(authorization.db, authorization.scope)).filter((parking) => !companyId || parking.companyId === companyId);
     const result = await searchActivityReport(authorization.db, scopedParkings, {
       activity,
       parkingId,
       dateFrom,
       dateTo,
       paymentMethod,
+      cardType,
       page: page ? Number(page) : undefined,
       pageSize: pageSize ? Number(pageSize) : undefined,
     });

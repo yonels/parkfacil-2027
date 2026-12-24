@@ -7,7 +7,7 @@
 import { OPERATIONAL_TIME_ZONE, toOperationalDateTimeParts } from "./dataEntry.mjs";
 import { addDaysToIsoDate, normalizePagination, operationalDateToIso } from "./pos/activityReportCore.mjs";
 import { REVENUE_METHODS, classifiedPaymentMethod, summarizeCardTypes, closureCardTypes } from "./paymentCardType.mjs";
-import { paymentMethodLabel } from "./offStreetOperationsCore.mjs";
+import { isReleasedPaymentStay, paymentMethodLabel } from "./offStreetOperationsCore.mjs";
 
 // "Recaudación" = pagos confirmados reales. parking_stays.status='CANCELLED'
 // nunca llegó a ser un pago (no hay hoy ningún mecanismo que anule un pago ya
@@ -36,7 +36,7 @@ export function operationalTodayIso(now = new Date(), timeZone = OPERATIONAL_TIM
   return operationalDateToIso(toOperationalDateTimeParts(now, timeZone)?.entryDate);
 }
 
-// Total del mes (SOL-2026-10-27-002): mes AAAA-MM -> rango completo de días
+// Total del mes (SOL-2026-12-24-005): mes AAAA-MM -> rango completo de días
 // operacionales (1 al último día). Sin mes, el mes en curso en hora de Chile.
 export function isValidIsoMonth(value) {
   return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
@@ -72,6 +72,8 @@ export function toRevenueTransactionRow(stay, { timeZone = OPERATIONAL_TIME_ZONE
     discountAmount: Number(stay?.discount_amount) || 0,
     paymentCode: stay?.payment_code || "-",
     status: stay?.status || null,
+    // Pago liberado: el monto es solo el tiempo no cubierto por la autorización.
+    releasedPayment: isReleasedPaymentStay(stay),
   };
 }
 

@@ -4,6 +4,8 @@ import { resolveSmsProvider } from "@/lib/onStreetSmsProvider";
 import { getOnStreetSessionForInspection } from "./inspectorRepository";
 import { INSPECTION_OVERDUE_SMS_TEXT } from "./inspectorSms.mjs";
 import { buildInspectorCopySmsText } from "./inspectorCopySms.mjs";
+import { parkingInScope } from "./inspectorCompanyScopeCore.mjs";
+import { normalizeChileanMobile } from "@/lib/onStreetPilot.mjs";
 
 function error(code, status = 400) {
   const e = new Error(code);
@@ -44,10 +46,13 @@ export async function registerOnStreetInspection(db = getSupabaseAdminClient(), 
   longitude,
   contextParkingId = null,
   contextQrLocationId = null,
+  scope,
 }) {
   if (String(idempotencyKey || "").length < 8) throw error("IDEMPOTENCY_KEY_REQUIRED");
   if (!["OVERSTAY", "NO_SESSION", "OTHER"].includes(inspectionType)) throw error("INSPECTION_TYPE_INVALID");
   if (!inspectorUserId) throw error("INSPECTOR_REQUIRED", 401);
+  // SOL-2026-11-16-003 (P1): sin alcance de empresa no se registra nada.
+  if (!scope?.companyId) throw error("INSPECTOR_SCOPE_REQUIRED", 403);
 
   let session = null;
   if (inspectionType === "OVERSTAY") {
@@ -59,11 +64,16 @@ export async function registerOnStreetInspection(db = getSupabaseAdminClient(), 
     if (!session || session.status !== "EXPIRED" || session.license_plate_normalized !== plate) {
       throw error("INSPECTION_SESSION_NOT_OVERDUE", 409);
     }
+    // Una sesión de otra empresa se trata igual que "no existe" (no filtra
+    // existencia entre empresas).
+    if (!parkingInScope(scope, session.parking_id)) throw error("INSPECTION_SESSION_NOT_OVERDUE", 409);
   }
 
   let resolvedParkingId = session?.parking_id || null;
   let resolvedQrLocationId = session?.qr_location_id || null;
-  if (!session && contextParkingId) {
+  // Contexto declarado de otra empresa: se ignora (queda sin
+  // estacionamiento), nunca se atribuye la fiscalización a otra empresa.
+  if (!session && contextParkingId && parkingInScope(scope, contextParkingId)) {
     const parkingCheck = await db.from("parkings").select("id").eq("id", contextParkingId).eq("type", "ON_STREET").eq("status", "ACTIVE").maybeSingle();
     if (parkingCheck.error) throw parkingCheck.error;
     if (parkingCheck.data) {
@@ -153,11 +163,16 @@ export async function registerOnStreetInspection(db = getSupabaseAdminClient(), 
 // informe): user_metadata es el lugar correcto ya existente, sin
 // necesidad de migración. Ausencia de teléfono configurado NUNCA es un
 // error -- es un estado válido y esperado (ver CASO B del informe).
-async function getInspectorPhone(db, inspectorUserId) {
+//
+// SOL-2026-11-16-003: el teléfono llega tal como se escribió en el Catálogo
+// de usuarios (p. ej. «+56 9 1234 5678» o «912345678»). Se normaliza a
+// +569XXXXXXXX, el mismo formato que el SMS al conductor; con un espacio el
+// proveedor rechazaba la copia (FAILED). Un número que no es un celular
+// chileno válido se trata como no configurado.
+export async function getInspectorPhone(db, inspectorUserId) {
   const { data, error } = await db.auth.admin.getUserById(inspectorUserId);
   if (error || !data?.user) return null;
-  const phone = data.user.user_metadata?.phone;
-  return typeof phone === "string" && phone.trim() ? phone.trim() : null;
+  return normalizeChileanMobile(data.user.user_metadata?.phone);
 }
 
 // Persistencia de trazabilidad de la copia (2026-09-03, "persist inspector

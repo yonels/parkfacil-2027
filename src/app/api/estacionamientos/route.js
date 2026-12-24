@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabaseServer";
-import { classifyParkingPersistenceError, sanitizeParkingInput, validateParkingInput } from "@/lib/estacionamientos.mjs";
+import { classifyParkingPersistenceError, parkingCompanyRejection, sanitizeParkingInput, validateParkingInput } from "@/lib/estacionamientos.mjs";
 import { listParkings, createParkingWithCatalogCode, CatalogCodeNotAvailableError } from "@/lib/estacionamientosRepository";
+import { withLiveOccupancy } from "@/lib/parkingLiveOccupancyServer";
 import { authorizeApiRequest, authorizationErrorResponse } from "@/lib/auth/apiAuthorization";
 import { assignedParkingIds } from "@/lib/auth/parkingAuthorization";
 import { parkingQueryScope } from "@/lib/auth/parkingAuthorizationCore.mjs";
@@ -29,7 +30,7 @@ export async function GET(request) {
     const data = auth.context.role === ROLES.PLATFORM_ADMIN
       ? parkings
       : parkings.filter((parking) => hasEnabledProduct(auth.context.enabledProducts, parking.type === "ON_STREET" ? PRODUCTS.ON_STREET : PRODUCTS.OFF_STREET));
-    return NextResponse.json({ data });
+    return NextResponse.json({ data: await withLiveOccupancy(db, data) });
   } catch (error) { if (error?.status) return authorizationErrorResponse(request, error, auth.context); return fail(error, "No fue posible obtener los estacionamientos."); }
 }
 
@@ -45,7 +46,8 @@ export async function POST(request) {
     const supabase = getSupabaseAdminClient();
     const company = await supabase.from("companies").select("id,status,relationship_type").eq("id", payload.companyId).maybeSingle();
     if (company.error) throw company.error;
-    if (!company.data || company.data.status !== "active" || company.data.relationship_type !== "client") return NextResponse.json({ error: "No se encontró la empresa solicitada.", code: "RESOURCE_NOT_FOUND" }, { status: 404 });
+    const rejection = parkingCompanyRejection(company.data);
+    if (rejection) return NextResponse.json({ error: rejection.error, code: rejection.code }, { status: rejection.status });
     // Código de Estacionamiento/Proyecto desde catálogo (corrección
     // funcional 2026-08-29): ya no es un insert directo -- createParkingWithCatalogCode
     // valida y consume el código del catálogo, con respaldo transaccional

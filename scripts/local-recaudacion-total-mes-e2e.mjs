@@ -1,5 +1,5 @@
 // Prueba local del total recaudado del mes en Reportes Off Street › Recaudación
-// (SOL-2026-10-27-002): base local + `next dev` local (Portal Cliente en cliente.localhost).
+// (SOL-2026-12-24-005): base local + `next dev` local (Portal Cliente en cliente.localhost).
 // Crea/actualiza administradores de prueba de Inmobiliaria 5Q y Clínica Ramis y compara
 // /api/recaudacion/total-mes con la suma del detalle /api/recaudacion?all=true del mes.
 // No modifica estadías ni pagos.

@@ -31,3 +31,12 @@ test("gestor de turnos permite crear, editar y cerrar desde la misma superficie"
   assert.match(source, /Cerrar turno/);
   assert.match(source, /method: editingShiftId \? "PATCH" : "POST"/);
 });
+test("turno: al crearlo desde el configurador se vuelve a él; un turno abierto no impide programar otro (SOL-2026-12-24-002)", async () => {
+  const { readFile: read } = await import("node:fs/promises");
+  const source = (path) => read(new URL(path, import.meta.url), "utf8");
+  const manager = await source("../components/estacionamientos/ParkingShiftsManager.js");
+  assert.match(manager, /if \(returnHrefAfterCreate && !editingShiftId\) \{\s*router\.push\(wizardReturnHref \|\| returnHrefAfterCreate\)/);
+  assert.match(await source("../app/estacionamientos/[id]/turnos/page.js"), /returnHrefAfterCreate=\{`\/estacionamientos\/\$\{parking\.code\}\/configuracion`\}/);
+  assert.doesNotMatch(await source("../app/turnos/page.js"), /returnHrefAfterCreate/);
+  assert.match(await source("../app/api/estacionamientos/[id]/turnos/route.js"), /\["OPEN", "CLOSING"\]\.includes\(input\.status\) && !canOpenShift/);
+});

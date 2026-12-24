@@ -26,11 +26,13 @@ import { UsuarioFichaModal } from "@/components/usuarios/UsuariosPorRolClient";
 import { getPerfilLabel } from "@/data/usuarios.mjs";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
 import { generateSecurePassword } from "@/lib/generateSecurePassword";
+import { extractDisplayUsername } from "@/lib/auth/accessUsernameDomain.mjs";
 import { permissionsForRole } from "@/lib/auth/permissions.mjs";
 
 const ROL_LISTADO = {
   company_admin: { label: "Administradores", href: "/usuarios/administradores" },
   operator: { label: "Operadores", href: "/usuarios/operadores" },
+  inspector: { label: "Inspectores", href: "/usuarios/inspectores" },
 };
 
 const PERMISO_LABELS = {
@@ -211,7 +213,8 @@ export default function UsuarioDetalleClient({ userId }) {
           const body = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(body.error || "No fue posible generar la clave temporal.");
           setCredencialResultado(body.data);
-          setAccionMensaje("Clave temporal generada.");
+          setData((current) => (current?.user ? { ...current, user: { ...current.user, debeCambiarClave: true } } : current));
+          setAccionMensaje("Clave temporal generada. Entrégala al usuario: deberá cambiarla en su primer ingreso.");
         } catch (cause) {
           setAccionError(cause.message);
         } finally {
@@ -229,7 +232,7 @@ export default function UsuarioDetalleClient({ userId }) {
   }
 
   function abrirClaveDirecta() {
-    setClaveDirectaDraft({ password: "", confirmacion: "", mustChangePassword: true });
+    setClaveDirectaDraft({ password: "", confirmacion: "", mustChangePassword: usuario?.perfilPrincipal !== "operator" });
     setClaveDirectaError("");
     setClaveDirectaAbierta(true);
   }
@@ -246,7 +249,7 @@ export default function UsuarioDetalleClient({ userId }) {
       setClaveDirectaError("Las claves no coinciden.");
       return;
     }
-    const confirmado = window.confirm(`Se establecerá una nueva clave directamente para ${usuario.usuarioAcceso}. ¿Continuar?`);
+    const confirmado = window.confirm(`Se establecerá una nueva clave directamente para ${extractDisplayUsername(usuario.usuarioAcceso || usuario.correo || "")}. ¿Continuar?`);
     if (!confirmado) return;
     setClaveDirectaError("");
     setClaveDirectaEnviando(true);
@@ -271,7 +274,7 @@ export default function UsuarioDetalleClient({ userId }) {
   function abrirEdicion() {
     setEditDraft({
       nombreCompleto: usuario.nombreCompleto || "",
-      usuarioAcceso: usuario.usuarioAcceso || usuario.correo || "",
+      usuarioAcceso: extractDisplayUsername(usuario.usuarioAcceso || usuario.correo || ""),
       recoveryEmail: usuario.recoveryEmail || "",
       telefono: usuario.telefono && usuario.telefono !== "Sin teléfono informado" ? usuario.telefono : "",
       estado: usuario.estado === "pending" || usuario.estado === "inactive" ? usuario.estado : "active",
@@ -291,8 +294,8 @@ export default function UsuarioDetalleClient({ userId }) {
       return;
     }
     const usuarioAccesoNuevo = editDraft.usuarioAcceso.trim().toLowerCase();
-    const cambiaUsuarioAcceso = usuarioAccesoNuevo !== (usuario.usuarioAcceso || usuario.correo || "").toLowerCase();
-    if (cambiaUsuarioAcceso && !window.confirm(`Se cambiará el Usuario de acceso de ${usuario.usuarioAcceso || usuario.correo} a ${usuarioAccesoNuevo}. El correo de recuperación no cambiará. ¿Continuar?`)) {
+    const cambiaUsuarioAcceso = usuarioAccesoNuevo !== extractDisplayUsername(usuario.usuarioAcceso || usuario.correo || "");
+    if (cambiaUsuarioAcceso && !window.confirm(`Se cambiará el Usuario de acceso de ${extractDisplayUsername(usuario.usuarioAcceso || usuario.correo || "")} a ${usuarioAccesoNuevo}. El correo de recuperación no cambiará. ¿Continuar?`)) {
       return;
     }
     setEditError("");
@@ -333,7 +336,7 @@ export default function UsuarioDetalleClient({ userId }) {
 
         <PageHeader
           title={usuario.nombreCompleto}
-          description={`${usuario.usuarioAcceso || usuario.correo} · ${getPerfilLabel(usuario.perfilPrincipal)}`}
+          description={`${extractDisplayUsername(usuario.usuarioAcceso || usuario.correo || "")} · ${getPerfilLabel(usuario.perfilPrincipal)}`}
           backHref={listado.href}
           backLabel={`Volver a ${listado.label}`}
         />
@@ -367,7 +370,9 @@ export default function UsuarioDetalleClient({ userId }) {
                   <label className="block space-y-1.5 text-sm text-slate-700">
                     <span className="font-medium text-slate-500">Usuario de acceso</span>
                     <input
-                      type="email"
+                      type="text"
+                      autoComplete="off"
+                      placeholder="operuno o nombre@empresa.cl"
                       value={editDraft.usuarioAcceso}
                       onChange={(event) => setEditDraft((current) => ({ ...current, usuarioAcceso: event.target.value }))}
                       className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 outline-none focus:border-[#3150D8]"
@@ -423,7 +428,7 @@ export default function UsuarioDetalleClient({ userId }) {
             ) : (
               <div className="mt-6 grid gap-4 sm:grid-cols-2">
                 <DetailItem label="Nombre completo" value={usuario.nombreCompleto} />
-                <DetailItem label="Usuario de acceso" value={usuario.usuarioAcceso || usuario.correo} />
+                <DetailItem label="Usuario de acceso" value={extractDisplayUsername(usuario.usuarioAcceso || usuario.correo || "")} />
                 <DetailItem label="Correo de recuperación" value={usuario.recoveryEmail || "Sin configurar"} />
                 <DetailItem label="Teléfono" value={usuario.telefono} />
                 <DetailItem label="Rol" value={getPerfilLabel(usuario.perfilPrincipal)} />
@@ -443,7 +448,7 @@ export default function UsuarioDetalleClient({ userId }) {
             <div className="mt-6">
               <div className="flex items-center gap-2 text-[#3150D8]"><ShieldCheck className="h-5 w-5" /><h4 className="font-semibold">Estacionamientos asignados</h4></div>
               <ul className="mt-3 space-y-2 text-sm text-slate-600">
-                {estacionamientos.length > 0 ? estacionamientos.map((item) => <li key={item.id}>• {item.nombre || item.name}</li>) : <li>• Sin estacionamientos asignados</li>}
+                {usuario.perfilPrincipal === "inspector" ? <li>• Todo el On Street de la empresa (portal Inspectores)</li> : estacionamientos.length > 0 ? estacionamientos.map((item) => <li key={item.id}>• {item.nombre || item.name}</li>) : <li>• Sin estacionamientos asignados</li>}
               </ul>
             </div>
           </div>
@@ -471,13 +476,14 @@ export default function UsuarioDetalleClient({ userId }) {
             {accionMensaje ? <p role="status" className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{accionMensaje}</p> : null}
 
             <div className="mt-5 flex flex-wrap gap-3">
-              <button type="button" onClick={enviarRecuperacion} disabled={!usuario.recoveryEmail || recuperacionEnviando} className="inline-flex items-center gap-2 rounded-full bg-[#3150D8] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1E5EFF] disabled:cursor-not-allowed disabled:opacity-50">
+              {usuario.perfilPrincipal !== "operator" ? <button type="button" onClick={enviarRecuperacion} disabled={!usuario.recoveryEmail || recuperacionEnviando} className="inline-flex items-center gap-2 rounded-full bg-[#3150D8] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1E5EFF] disabled:cursor-not-allowed disabled:opacity-50">
                 {recuperacionEnviando ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 {recuperacionEnviando ? "Enviando..." : "Enviar recuperación de contraseña"}
-              </button>
-              <button type="button" onClick={generarClaveTemporal} disabled={claveTemporalGenerando} className="hidden">
+              </button> : null}
+              {/* Igual que la columna «Clave de acceso» de la lista de operadores (SOL-2026-10-29-010). */}
+              <button type="button" onClick={generarClaveTemporal} disabled={claveTemporalGenerando} className="inline-flex items-center gap-2 rounded-full border border-[#3150D8] bg-white px-4 py-2.5 text-sm font-semibold text-[#3150D8] transition hover:bg-[#EEF4FF] disabled:cursor-not-allowed disabled:opacity-50">
                 {claveTemporalGenerando ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-                {claveTemporalGenerando ? "Generando..." : "Generar clave temporal"}
+                {claveTemporalGenerando ? "Generando..." : "Generar clave nueva"}
               </button>
               {permisosFlags.canSetDirectPassword ? (
                 <button type="button" onClick={abrirClaveDirecta} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-[#3150D8] hover:text-[#3150D8]">
@@ -485,9 +491,9 @@ export default function UsuarioDetalleClient({ userId }) {
                 </button>
               ) : null}
             </div>
-            {!usuario.recoveryEmail ? <p className="mt-2 text-sm text-amber-700">Debes configurar un correo de recuperación antes de enviar el enlace.</p> : null}
+            {!usuario.recoveryEmail && usuario.perfilPrincipal !== "operator" ? <p className="mt-2 text-sm text-amber-700">Debes configurar un correo de recuperación antes de enviar el enlace.</p> : null}
 
-            {false && credencialResultado ? (
+            {credencialResultado ? (
               <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4">
                 <p className="text-sm font-semibold text-amber-900">{credencialResultado.mustChangePassword ? "Clave temporal generada" : "Clave establecida"}</p>
                 <code className="mt-2 block rounded-lg bg-white px-3 py-2 text-sm font-bold text-amber-900">{credencialResultado.temporaryPassword}</code>
@@ -499,7 +505,9 @@ export default function UsuarioDetalleClient({ userId }) {
               </div>
             ) : null}
 
-            {false && claveDirectaAbierta ? (
+            {/* Formulario de clave directa (solo Root): estaba desactivado desde 4d70f64 aunque el botón
+                seguía visible, por lo que «Establecer nueva clave» no hacía nada (SOL-2026-10-29-009). */}
+            {claveDirectaAbierta ? (
               <form onSubmit={establecerClaveDirecta} className="mt-5 space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-5">
                 <h4 className="text-base font-semibold text-[#041E42]">Establecer nueva clave</h4>
                 {claveDirectaError ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{claveDirectaError}</p> : null}

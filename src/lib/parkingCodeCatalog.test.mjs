@@ -249,3 +249,10 @@ test("EstacionamientoForm sigue siendo el mismo componente único para Off Stree
   assert.match(wizardSource, /<EstacionamientoForm/);
   assert.doesNotMatch(formSource, /if \(onStreet\)[^}]*codigos-disponibles/, "el catálogo de códigos no debe tener una rama especial para On Street");
 });
+
+test("listAvailableParkingCodes: repone antes de listar -- un catálogo sin códigos libres no queda bloqueado (SOL-2026-12-24-002)", () => {
+  const start = repoSource.indexOf("export async function listAvailableParkingCodes");
+  const fn = repoSource.slice(start, repoSource.indexOf("\n}", start));
+  assert.ok(fn.indexOf("await replenishParkingCodesIfLow(db)") > 0);
+  assert.ok(fn.indexOf("await replenishParkingCodesIfLow(db)") < fn.indexOf('.from("parking_code_catalog")'));
+});

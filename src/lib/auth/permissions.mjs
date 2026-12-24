@@ -44,11 +44,25 @@ export const PERMISSIONS = Object.freeze({
   // una por sub-acción): todas las operaciones del §3.2 de Etapa 2 forman un
   // mismo bloque de trabajo de terreno, ninguna tiene sentido sin las demás.
   INSPECTOR_USE: "inspector:use",
+  // Centro de Control SMS (SOL-2026-10-29-007): por ahora solo Root
+  // (platform_admin recibe todos los permisos). Separados para poder abrir
+  // después una vista restringida sin conceder envíos ni datos completos.
+  SMS_READ: "sms:read",
+  SMS_MANAGE: "sms:manage",
+  SMS_TEST_SEND: "sms:test",
+  SMS_PHONE_FULL: "sms:phone:full",
+  SMS_CONTENT_READ: "sms:content:read",
+  SMS_EXPORT: "sms:export",
 });
 
 const ROLE_PERMISSIONS = Object.freeze({
   [ROLES.PLATFORM_ADMIN]: new Set(Object.values(PERMISSIONS)),
   [ROLES.COMPANY_ADMIN]: new Set([
+    // Reportes SMS de su empresa (SOL-2026-10-29-007): solo lectura, sin
+    // teléfono completo, envíos, reenvíos ni configuración.
+    PERMISSIONS.SMS_READ,
+    PERMISSIONS.SMS_CONTENT_READ,
+    PERMISSIONS.SMS_EXPORT,
     PERMISSIONS.COMPANY_READ,
     PERMISSIONS.COMPANY_MANAGE,
     PERMISSIONS.USERS_MANAGE,
@@ -125,13 +139,21 @@ const ROOT_ONLY_PREFIXES = [
   // 2026-08-29): administración exclusiva de Root, ver
   // /api/administracion/codigos-estacionamiento (requirePlatformAdmin).
   "/administracion",
-  // Accesos directos de creación de Área/Calle/Tramo On Street: crean
-  // estructura compartida entre empresas (parking_sectors/parking_streets/
-  // parking_street_segments), por lo que quedan reservados a Root, aunque
-  // el resto de /on-street-qr sí sea alcanzable por company_admin.
-  "/on-street-qr/areas",
-  "/on-street-qr/calles",
-  "/on-street-qr/tramos",
+  // Áreas/Calles/Tramos On Street (/on-street-qr/areas|calles|tramos, con sus
+  // pantallas de creación /nueva y /nuevo) ya NO son exclusivas de Root
+  // (SOL-2026-11-28-001, decisión del usuario): el administrador de empresa
+  // con On Street las lista, edita y crea para sus propios estacionamientos
+  // (COMPANY_ADMIN_PREFIXES incluye /on-street-qr, así que el operador sigue
+  // fuera). El aislamiento por empresa vive en el servidor: scopedParkings /
+  // assertOwnedParking en lectura y authorizeParkingRequest (PARKINGS_MANAGE
+  // + pertenencia del estacionamiento) en escritura.
+  // Centro de Control SMS (SOL-2026-10-29-007): Resumen, Historial y Consumo
+  // también los ve el administrador de empresa (solo su empresa, ver
+  // COMPANY_ADMIN_PREFIXES); el resto es solo de Root.
+  "/centro-sms/recibidos",
+  "/centro-sms/fallos",
+  "/centro-sms/diagnostico",
+  "/centro-sms/configuracion",
 ];
 // "/dashboard-off-street" (Fase 3), "/reportes-off-street" (Fase 4) y
 // "/recaudacion" (Fase 2, agregado en la validación Fase 5 -- §17: quedaba
@@ -154,7 +176,7 @@ const ROOT_ONLY_PREFIXES = [
 // administrador; el operador no los gestiona.
 // "/tarifas/modulos/boleta-electronica" (SOL-2026-10-20-001): API Key de Haulmer
 // de la empresa, solo administrador (Root solo ve el estado).
-const COMPANY_ADMIN_PREFIXES = ["/usuarios", "/on-street-qr", "/dashboard-off-street", "/reportes-off-street", "/recaudacion", "/deudas", "/pagos-tarjeta", "/pago-liberado", "/cupones", "/tarifas/modulos/boleta-electronica"];
+const COMPANY_ADMIN_PREFIXES = ["/fotografia-patente", "/centro-sms", "/usuarios", "/on-street-qr", "/dashboard-off-street", "/reportes-off-street", "/recaudacion", "/deudas", "/pagos-tarjeta", "/pago-liberado", "/cupones", "/tarifas/modulos/boleta-electronica"];
 
 // Prefijos de ruta que exigen un producto habilitado (Portal Cliente/
 // Terminal no aplica -- Root nunca pasa por aquí, ver canAccessPath). El
@@ -162,6 +184,7 @@ const COMPANY_ADMIN_PREFIXES = ["/usuarios", "/on-street-qr", "/dashboard-off-st
 // hereda el mismo requisito que su raíz por matchesPrefix.
 const PRODUCT_PREFIXES = [
   { prefix: "/estacionamientos", product: PRODUCTS.OFF_STREET },
+  { prefix: "/fotografia-patente", product: PRODUCTS.OFF_STREET },
   { prefix: "/pago-liberado", product: PRODUCTS.OFF_STREET },
   { prefix: "/deudas", product: PRODUCTS.OFF_STREET },
   { prefix: "/pagos-tarjeta", product: PRODUCTS.OFF_STREET },
@@ -179,7 +202,16 @@ function requiredProductForPath(pathname) {
   return entry?.product || null;
 }
 
-export function canAccessPath({ portal, role, enabledProducts, couponModuleStatus }, pathname) {
+// Ficha de la propia empresa en modo solo lectura (2026-10-28, pedido del
+// usuario): el administrador de empresa puede abrir exactamente
+// /empresas/<su companyId>; el listado /empresas y las fichas de otras
+// empresas siguen siendo exclusivos de Root (ROOT_ONLY_PREFIXES).
+export function isOwnCompanyPage({ portal, role, companyId }, pathname) {
+  return portal === "client" && role === ROLES.COMPANY_ADMIN && Boolean(companyId)
+    && pathname === `/empresas/${encodeURIComponent(companyId)}`;
+}
+
+export function canAccessPath({ portal, role, enabledProducts, couponModuleStatus, companyId }, pathname) {
   // Cupones (SOL-2026-10-19-001): ocultos para todos donde no están habilitados
   // (producción hasta el canje en el POS); ver couponsAvailability.mjs.
   if (matchesPrefix(pathname, ["/cupones"]) && !couponsVisible()) return false;
@@ -203,8 +235,13 @@ export function canAccessPath({ portal, role, enabledProducts, couponModuleStatu
   if (![ROLES.COMPANY_ADMIN, ROLES.OPERATOR].includes(role) || portal !== "client") {
     return false;
   }
+  if (isOwnCompanyPage({ portal, role, companyId }, pathname)) return true;
   if (matchesPrefix(pathname, ROOT_ONLY_PREFIXES)) return false;
   if (matchesPrefix(pathname, COMPANY_ADMIN_PREFIXES) && role !== ROLES.COMPANY_ADMIN) return false;
+  // «Data Entry» (SOL-2026-10-30-003): en el Portal Cliente es solo el POS web del
+  // operador; el administrador no puede operarlo (el POS resuelve el estacionamiento
+  // por el turno del operador) y la opción ya no se le ofrece en el menú.
+  if (matchesPrefix(pathname, ["/data-entry", "/dataentry"]) && role !== ROLES.OPERATOR) return false;
   // Módulo Cupones contratado por la empresa (SOL-2026-10-19-002, etapa C):
   // sin contratar no aparece; contratado e inactivo, solo lectura.
   if (matchesPrefix(pathname, ["/cupones"]) && !couponModuleVisible(couponModuleStatus)) return false;

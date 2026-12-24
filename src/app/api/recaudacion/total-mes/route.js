@@ -10,7 +10,7 @@ function fail(message, status = 400, details) {
 }
 
 // Total recaudado del mes para el encabezado de Reportes Off Street ›
-// Recaudación (SOL-2026-10-27-002). Mismo patrón de autorización y
+// Recaudación (SOL-2026-12-24-005). Mismo patrón de autorización y
 // aislamiento que /api/recaudacion (REPORTS_READ + listParkings con el scope
 // del actor): el total nunca incluye otra empresa ni parkings On Street.
 export async function GET(request) {

@@ -28,23 +28,33 @@ export class CompanyEnrollmentResendError extends Error {
 // vez de rotar las claves otra vez.
 export const RESEND_COOLDOWN_SECONDS = 10;
 
+// POST /api/empresas crea la empresa y sus 3 cuentas en la misma solicitud.
+export const INITIAL_ACCOUNTS_WINDOW_MS = 5 * 60 * 1000;
+
 async function loadCompany(supabase, companyId) {
-  const result = await supabase.from("companies").select("id,business_name,email").eq("id", companyId).maybeSingle();
+  const result = await supabase.from("companies").select("id,business_name,email,created_at,commercial_plan").eq("id", companyId).maybeSingle();
   if (result.error) throw new CompanyEnrollmentResendError("No fue posible obtener la empresa.", 500, "COMPANY_READ_FAILED");
   if (!result.data) throw new CompanyEnrollmentResendError("No se encontró la empresa solicitada.", 404, "COMPANY_NOT_FOUND");
   return result.data;
 }
 
-async function loadInitialAccounts(supabase, companyId) {
+async function loadInitialAccounts(supabase, company) {
+  const companyId = company.id;
   // Únicamente las cuentas del enrolamiento inicial (§9): company_admin +
-  // operator. Cualquier usuario creado después por otras vías queda fuera
-  // de este reenvío por diseño -- no hay forma de distinguir "posterior"
-  // hoy salvo por rol, que es exactamente el criterio ya usado desde la
-  // creación (POST /api/empresas nunca crea otros roles).
-  const result = await supabase.from("company_members").select("user_id,company_id,full_name,role").eq("company_id", companyId).in("role", ["company_admin", "operator"]);
+  // operator creadas junto con la empresa. Las agregadas después conservan su
+  // clave (SOL-2026-12-24-002).
+  const result = await supabase.from("company_members").select("user_id,company_id,full_name,role,recovery_email,created_at").eq("company_id", companyId).in("role", ["company_admin", "operator"]).order("created_at");
   if (result.error) throw new CompanyEnrollmentResendError("No fue posible obtener las cuentas de la empresa.", 500, "MEMBERS_READ_FAILED");
-  if (!result.data?.length) throw new CompanyEnrollmentResendError("La empresa no tiene cuentas iniciales para reenviar.", 409, "NO_ACCOUNTS");
-  return result.data;
+  const limit = new Date(company.created_at).getTime() + INITIAL_ACCOUNTS_WINDOW_MS;
+  const initial = (result.data || []).filter((member) => new Date(member.created_at).getTime() <= limit);
+  if (!initial.length) throw new CompanyEnrollmentResendError("La empresa no tiene cuentas iniciales para reenviar. Genera las claves desde Usuarios.", 409, "NO_ACCOUNTS");
+  return initial;
+}
+
+// Estacionamiento inicial, para el resumen del correo. Si no se puede leer, el correo sale sin él.
+async function loadInitialParking(supabase, companyId) {
+  const result = await supabase.from("parkings").select("code,name,address,district,city").eq("company_id", companyId).order("created_at").limit(1);
+  return result.error ? null : result.data?.[0] || null;
 }
 
 async function checkCooldown(supabase, companyId, cooldownSeconds) {
@@ -73,7 +83,7 @@ async function checkCooldown(supabase, companyId, cooldownSeconds) {
 // hash y Supabase invalida cualquier sesión basada en la clave anterior de
 // inmediato (§5: la clave anterior deja de funcionar, no se crea cuenta
 // nueva).
-async function rotatePassword(supabase, member) {
+async function rotatePassword(supabase, member, recoveryEmail) {
   const authUser = await supabase.auth.admin.getUserById(member.user_id);
   if (authUser.error || !authUser.data?.user) {
     throw new CompanyEnrollmentResendError(`No fue posible ubicar la cuenta de ${member.full_name}.`, 500, "USER_NOT_FOUND");
@@ -86,7 +96,7 @@ async function rotatePassword(supabase, member) {
   if (updated.error) {
     throw new CompanyEnrollmentResendError(`No fue posible generar una clave nueva para ${member.full_name}.`, 500, "CREDENTIAL_UPDATE_FAILED");
   }
-  await supabase.from("company_members").update({ must_change_password: true }).eq("user_id", member.user_id);
+  await supabase.from("company_members").update({ must_change_password: true, ...(member.recovery_email ? {} : { recovery_email: recoveryEmail }) }).eq("user_id", member.user_id);
   return { userId: member.user_id, username: extractDisplayUsername(authUser.data.user.email), password };
 }
 
@@ -97,10 +107,12 @@ function accountLabel(role, operatorIndex) {
 // requestedBy: userId del platform_admin (Root) real que pidió el reenvío
 // -- se audita en company_enrollment_notifications (§6), nunca se usa para
 // autorizar (eso ya lo hizo requirePlatformAdmin antes de llegar aquí).
-export async function resendCompanyEnrollment({ supabase, companyId, requestedBy, sendMail, cooldownSeconds = RESEND_COOLDOWN_SECONDS }) {
+export async function resendCompanyEnrollment({ supabase, companyId, requestedBy, representativeEmail = "", sendMail, saveCredential, cooldownSeconds = RESEND_COOLDOWN_SECONDS }) {
   const company = await loadCompany(supabase, companyId);
-  const members = await loadInitialAccounts(supabase, companyId);
+  const members = await loadInitialAccounts(supabase, company);
   await checkCooldown(supabase, companyId, cooldownSeconds);
+
+  const parking = await loadInitialParking(supabase, companyId);
 
   const provisionedAccounts = [];
   let operatorCount = 0;
@@ -108,7 +120,8 @@ export async function resendCompanyEnrollment({ supabase, companyId, requestedBy
     if (member.role === "operator") operatorCount += 1;
     // Secuencial a propósito: cada rotación solo importa en orden de
     // despliegue en el correo, no hay paralelismo real que ganar.
-    const rotated = await rotatePassword(supabase, member);
+    const rotated = await rotatePassword(supabase, member, company.email);
+    if (member.role === "operator") await saveCredential?.({ userId: member.user_id, companyId, password: rotated.password, actorId: requestedBy });
     provisionedAccounts.push({
       role: member.role,
       label: accountLabel(member.role, operatorCount),
@@ -126,11 +139,14 @@ export async function resendCompanyEnrollment({ supabase, companyId, requestedBy
     accounts: provisionedAccounts,
     requestedBy,
     isResend: true,
+    representativeEmail,
+    parking,
+    plan: company.commercial_plan,
     sendMail,
   });
 
   return {
     accounts: provisionedAccounts.map(({ password: _password, ...account }) => ({ ...account, mustChangePassword: true })),
-    enrollment: { emailSent: enrollment.ok, error: enrollment.ok ? null : enrollment.error },
+    enrollment: { emailSent: enrollment.ok, copyEmail: enrollment.copyEmail, error: enrollment.ok ? null : enrollment.error },
   };
 }

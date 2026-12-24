@@ -56,7 +56,7 @@ function todayIsoSantiago() {
 function monthStartIsoSantiago() {
   return `${todayIsoSantiago().slice(0, 7)}-01`;
 }
-// "2026-10" -> "octubre de 2026" (encabezado de Recaudación, SOL-2026-10-27-002).
+// "2026-10" -> "octubre de 2026" (encabezado de Recaudación, SOL-2026-12-24-005).
 function monthLabel(month) {
   const [year, monthNumber] = String(month || "").split("-").map(Number);
   if (!year || !monthNumber) return "";

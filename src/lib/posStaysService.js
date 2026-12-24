@@ -19,7 +19,7 @@ import {
 import { AuthorizationError } from "./auth/contextCore.mjs";
 
 const parkingFields = "id,code,name,company_name,address,city,status,company:companies(business_name,address,district,city,rut_number,rut_dv,phone)";
-const stayFields = "id,code,parking_id,license_plate,qr_token,status,entry_at,entry_operator_name,entry_source,exit_at,exit_operator_name,elapsed_minutes,rate_id,rate_name,billing_mode,net_amount,tax_amount,total_amount,payment_method,payment_code,coupon_id,coupon_code,discount_amount,subtotal_amount,released_payment_authorization_id";
+const stayFields = "id,code,parking_id,license_plate,qr_token,status,entry_at,entry_operator_name,entry_source,exit_at,exit_operator_name,elapsed_minutes,rate_id,rate_name,billing_mode,net_amount,tax_amount,total_amount,payment_method,payment_code,coupon_id,coupon_code,discount_amount,subtotal_amount,released_payment_authorization_id,released_plate_authorization_id";
 // Extensión de stayFields solo para el detalle de /operacion/[id] -- ids de
 // operador/turno que la tabla/listado no necesita (evita ampliar la fila del
 // listado, que ya viaja paginada, con columnas que solo usa la ficha).
@@ -145,7 +145,7 @@ export async function quoteOpenPosStay(db, parkingId, stayId, options = {}) {
 // `scopedParkings` o se rechaza como recurso no encontrado (mismo criterio
 // que requireOperationalParking).
 export async function searchActivityReport(db, scopedParkings, options = {}) {
-  const { activity = null, parkingId = null, dateFrom = null, dateTo = null, paymentMethod = null, page, pageSize } = options;
+  const { activity = null, parkingId = null, dateFrom = null, dateTo = null, paymentMethod = null, cardType = null, page, pageSize } = options;
   const { page: safePage, pageSize: safeSize, offset } = normalizePagination({ page, pageSize });
 
   const parkings = Array.isArray(scopedParkings) ? scopedParkings : [];
@@ -170,6 +170,8 @@ export async function searchActivityReport(db, scopedParkings, options = {}) {
   let query = db.from("parking_stays").select(stayFields).in("parking_id", queryParkingIds);
   if (status) query = query.eq("status", status);
   if (paymentMethod) query = query.eq("payment_method", paymentMethod);
+  if (cardType === "NONE") query = query.is("payment_card_type", null);
+  else if (cardType) query = query.eq("payment_card_type", cardType);
   // Margen de ±1 día en UTC para no perder filas por el desfase de huso
   // horario frente a America/Santiago; el recorte exacto ocurre después con
   // filterRowsByExactOperationalDateRange, ya en memoria.

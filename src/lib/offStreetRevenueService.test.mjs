@@ -541,7 +541,7 @@ test('Crédito/Débito y tarjetas históricas filtran sin cruzar empresa ni esta
  }
 });
 
-// Total recaudado del mes (SOL-2026-10-27-002): encabezado de Reportes Off Street › Recaudación.
+// Total recaudado del mes (SOL-2026-12-24-005): encabezado de Reportes Off Street › Recaudación.
 test("TOTAL DEL MES: suma los pagos PAID Off Street del mes y coincide con la suma del detalle del mes completo", async () => {
   const db = createMockDb({ stays: STAYS, shifts: SHIFTS });
   const totalMes = await getMonthlyRevenueTotal(db, CO1_PARKINGS, { month: "2026-07" });

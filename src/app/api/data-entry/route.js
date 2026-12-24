@@ -7,7 +7,7 @@ import { couponsActiveForParking } from "@/lib/cupones/couponModuleServer";
 import { COUPON_MODULE_INACTIVE_ERROR } from "@/lib/cupones/couponModuleCore.mjs";
 import { couponAvailableForCharge } from "@/lib/cupones/couponInput.mjs";
 import { canStoreCardPaymentReference, validateCardPaymentReference } from "@/lib/pos/cardPaymentReference.mjs";
-import { CARD_ATTEMPT_OUTCOMES, CARD_ATTEMPT_STATUS, reservedPaymentCodeFrom, storedChargeSnapshotProblem, cardAttemptErrorResponse, cardRegistrationStayIdProblem, cardRegistrationStayMismatch, findActiveCardPaymentAttemptRow, getCardPaymentAttemptRow, isCardAttemptsStorageMissing, isUuid, mapCardPaymentAttemptForPos, markCardPaymentAttemptSent, normalizeDeclaredTuuEnvironment, paymentFromChargeSnapshot, registerCardPaymentAttempt, reportCardPaymentAttemptResult, reserveCardPaymentAttempt, sanitizeDeviceId, sanitizeIdempotencyKey, tuuEnvironmentCompatibilityProblem, tuuEnvironmentFromEnv } from "@/lib/pos/cardPaymentAttempts.mjs";
+import { cardAttemptBlockedMessage, mapCardPaymentAttempt, CARD_ATTEMPT_OUTCOMES, CARD_ATTEMPT_STATUS, reservedPaymentCodeFrom, storedChargeSnapshotProblem, cardAttemptErrorResponse, cardRegistrationStayIdProblem, cardRegistrationStayMismatch, findActiveCardPaymentAttemptRow, getCardPaymentAttemptRow, isCardAttemptsStorageMissing, isUuid, mapCardPaymentAttemptForPos, markCardPaymentAttemptSent, normalizeDeclaredTuuEnvironment, paymentFromChargeSnapshot, registerCardPaymentAttempt, reportCardPaymentAttemptResult, reserveCardPaymentAttempt, sanitizeDeviceId, sanitizeIdempotencyKey, tuuEnvironmentCompatibilityProblem, tuuEnvironmentFromEnv } from "@/lib/pos/cardPaymentAttempts.mjs";
 import { canRevertUnpaidMark, sanitizeUnpaidNotes } from "@/lib/parkingDebtsCore.mjs";
 import { buildDebtNoticeForPlate, getPendingUnpaidStay, listPendingUnpaidStaysForShift, markStayUnpaid, revertStayUnpaid } from "@/lib/parkingDebtsRepository";
 import { getDebtNoticeEnabled } from "@/lib/offStreet/debtNoticeSettingsRepository";
@@ -19,12 +19,15 @@ import { ENTRY_DECISION, evaluateReleasedEntry, releasedStayCoverage } from "@/l
 import { activeOperatorAssignments, operationalClock, resolveEntryStreetLocation, STREET_LOCATION_ERRORS, streetLocationErrorCode } from "@/lib/offStreet/streetLocationCore.mjs";
 import { loadStreetLocationData } from "@/lib/offStreet/streetLocationServer";
 import { loadModuleStates, loadPlateAuthorizations, rpcErrorCode, storageMissing } from "@/lib/releasedPayment/releasedPaymentServer";
+import { evaluateReleasedPlateEntry, PLATE_ENTRY_DECISION, releasedTicketDetail, releasedTicketLabel } from "@/lib/releasedPlates/releasedPlateCore.mjs";
+import { loadPlateEntryContext, storageMissing as releasedPlateStorageMissing } from "@/lib/releasedPlates/releasedPlateServer";
 import { authorizeOperationRequest, operationAuthorizationError, posOperationActor, posParkingSelectionRequiredResponse, requireOperationalParking, resolvePosOperationalParking } from "@/lib/auth/operationAuthorization";
 import { PERMISSIONS, ROLES } from "@/lib/auth/permissions.mjs";
 import { isRequestedParkingConsistent, POS_PARKING_RESOLUTION } from "@/lib/pos/posParkingResolution.mjs";
 import { getPlatePhotoSettings } from "@/lib/offStreet/offStreetPlatePhotoSettingsRepository";
 import { linkPlateEntryPhoto, removeOrphanedPlatePhoto, uploadPlateEntryPhoto } from "@/lib/offStreet/platePhotoEvidenceRepository";
 import { canCompleteEntry, canCompleteEvidenceGps, entryPhotoRequirementMessage, gpsRequirementMessage, validatePlatePhotoFile } from "@/lib/offStreet/offStreetPlatePhoto.mjs";
+import { isParkingActive, PARKING_NOT_ACTIVE } from "@/lib/parkingActiveGuard.mjs";
 
 const publicStayFields = "id,code,parking_id,license_plate,qr_token,status,entry_at,entry_operator_name,entry_source,entry_shift_id,exit_at,exit_operator_name,payment_shift_id,elapsed_minutes,rate_id,rate_name,billing_mode,net_amount,tax_amount,total_amount,payment_method,payment_code,coupon_id,coupon_code,discount_amount,subtotal_amount,updated_at";
 const ticketParkingFields = "id,code,name,company_name,address,city,status,company:companies(business_name,address,district,city,rut_number,rut_dv,phone)";
@@ -155,6 +158,22 @@ async function findOpenStay(db, input, assignedParkingId) {
 // aplica la regla: no edita autorizaciones ni precios. Sin la migración del
 // módulo, ninguna patente es liberada (el flujo normal no cambia).
 async function releasedEntryDecision(db, parkingId, plate, now = new Date()) {
+  // Modelo gestionado por el cliente (SOL-2026-10-28-003): si la empresa tiene
+  // una autorización activa para la patente, decide este modelo.
+  try {
+    const context = await loadPlateEntryContext(db, parkingId, plate);
+    const result = evaluateReleasedPlateEntry({ enabled: context.enabled, authorizations: context.authorizations, now });
+    if (result.decision === PLATE_ENTRY_DECISION.ELIGIBLE) {
+      // Ya dentro de ESTE estacionamiento: se avisa al validar, antes de la foto
+      // (la base lo vuelve a exigir al registrar).
+      const inside = await db.from("parking_stays").select("id").eq("parking_id", parkingId).eq("license_plate", plate).eq("status", "OPEN").limit(1);
+      if (inside.error) throw inside.error;
+      if ((inside.data || []).length) return { decision: "ALREADY_INSIDE", model: "CLIENT", message: "Esta patente ya tiene un ingreso abierto en este estacionamiento. Búscala en SALIDA o en VEHÍCULOS EN EL PARKING." };
+    }
+    if (result.decision !== PLATE_ENTRY_DECISION.NOT_AUTHORIZED) return { ...result, model: "CLIENT" };
+  } catch (error) {
+    if (!releasedPlateStorageMissing(error)) throw error;
+  }
   try {
     const authorizations = await loadPlateAuthorizations(db, parkingId, plate);
     if (!authorizations.length) return { decision: ENTRY_DECISION.NOT_AUTHORIZED };
@@ -168,6 +187,24 @@ async function releasedEntryDecision(db, parkingId, plate, now = new Date()) {
 
 function releasedCheckPayload(plate, result) {
   const eligible = result.decision === ENTRY_DECISION.ELIGIBLE;
+  if (result.model === "CLIENT") {
+    const ticket = eligible ? { label: releasedTicketLabel(result.authorization), detail: releasedTicketDetail(result.authorization) } : null;
+    return {
+      plate,
+      decision: result.decision,
+      released: eligible,
+      photoRequired: eligible,
+      message: eligible ? `PATENTE LIBERADA: ${ticket.label}. Foto obligatoria.` : result.message || null,
+      spots: null,
+      ticket,
+      authorization: eligible ? {
+        description: ticket.detail,
+        beneficiaryName: result.authorization.beneficiaryName || "",
+        thirdPartyName: result.authorization.thirdParty?.name || null,
+        uses: result.authorization.maxUses ? `Uso ${result.authorization.usesCount + 1} de ${result.authorization.maxUses}` : null,
+      } : null,
+    };
+  }
   return {
     plate,
     decision: result.decision,
@@ -188,6 +225,18 @@ const RELEASED_ENTRY_ERRORS = {
   RELEASED_PAYMENT_AUTHORIZATION_INVALID: "La autorización cambió: vuelve a validar la patente.",
   RELEASED_PAYMENT_AUTHORIZATION_NOT_CURRENT: "La autorización no aplica hoy: vuelve a validar la patente.",
   RELEASED_PAYMENT_AUTHORIZATION_UNPAID: "La autorización tiene el pago pendiente: vuelve a validar la patente.",
+  RELEASED_PLATE_STAY_DUPLICATE: "Este vehículo ya se encuentra dentro del estacionamiento.",
+  RELEASED_PLATE_MODULE_DISABLED: "Pago liberado se desactivó en este estacionamiento: vuelve a validar la patente.",
+  RELEASED_PLATE_AUTHORIZATION_INVALID: "La autorización cambió: vuelve a validar la patente.",
+  RELEASED_PLATE_NOT_CURRENT: "La autorización ya no está vigente: vuelve a validar la patente.",
+  RELEASED_PLATE_WEEKEND: "La autorización es solo de lunes a viernes: vuelve a validar la patente.",
+  RELEASED_PLATE_NO_USES: "La autorización agotó sus usos: vuelve a validar la patente.",
+};
+
+const RELEASED_DUPLICATE_CODES = new Set(["RELEASED_PAYMENT_STAY_DUPLICATE", "RELEASED_PLATE_STAY_DUPLICATE"]);
+const releasedEntryErrorCode = (error) => {
+  const message = String(error?.message || "");
+  return Object.keys(RELEASED_ENTRY_ERRORS).find((key) => message.includes(key)) || rpcErrorCode(error);
 };
 
 async function requireOpenPosShift(db, actor) {
@@ -380,7 +429,9 @@ async function handleCardPaymentAttemptAction({ input, current, isPosRequest, po
     const mapped = cardAttemptErrorResponse(error);
     if (mapped) {
       log("REJECTED", { code: mapped.code });
-      return fail(mapped.error, mapped.status, { code: mapped.code });
+      // Reserva vigente de este ticket: se dice que no hubo cobro y cuándo se libera (SOL-2026-11-04-008).
+      const active = mapped.code === "CARD_ATTEMPT_ACTIVE" ? await activeCardAttemptOrNull(current.db, input.stayId).catch(() => null) : null;
+      return fail(active ? cardAttemptBlockedMessage(mapCardPaymentAttempt(active), mapped.error) : mapped.error, mapped.status, { code: mapped.code });
     }
     console.error("[data-entry:card-attempt]", { action: input.action, code: error?.code, message: error?.message });
     return fail("No fue posible confirmar la operación del pago con tarjeta.", 503, { code: "CARD_ATTEMPT_FAILED" });
@@ -554,6 +605,7 @@ export async function POST(request) {
     return registerCardPaymentFromAttempt({ input, current, posShift });
   }
   if (input.action === "ENTRY") {
+    if (!isParkingActive(current.parking)) return fail(PARKING_NOT_ACTIVE.message, 409, { code: PARKING_NOT_ACTIVE.code });
     const plate = formatChileanPlate(input.plate || joinChileanPlate(input.platePrefix, input.plateSuffix));
     if (!plate) return fail("Ingresa una patente válida.", 400, { plate: "Formato requerido: CXPY93", code: "INVALID_PLATE" });
     const assignedParkingId = current.actor.parkingId;
@@ -658,13 +710,20 @@ export async function POST(request) {
       // Pago, vigencia, cupo, módulo y duplicados se re-verifican en la base
       // con bloqueo por estacionamiento (dos ingresos simultáneos nunca
       // superan los cupos del cliente).
-      const registered = await current.db.rpc("released_payment_register_entry", {
-        p_parking_id: assignedParkingId,
-        p_authorization_id: releasedEntry.authorization.id,
-        p_contract_id: releasedEntry.contract.id,
-        p_snapshot: releasedEntry.snapshot,
-        p_stay: row,
-      });
+      const registered = releasedEntry.model === "CLIENT"
+        ? await current.db.rpc("released_plate_register_entry", {
+          p_parking_id: assignedParkingId,
+          p_authorization_id: releasedEntry.authorization.id,
+          p_snapshot: releasedEntry.snapshot,
+          p_stay: row,
+        })
+        : await current.db.rpc("released_payment_register_entry", {
+          p_parking_id: assignedParkingId,
+          p_authorization_id: releasedEntry.authorization.id,
+          p_contract_id: releasedEntry.contract.id,
+          p_snapshot: releasedEntry.snapshot,
+          p_stay: row,
+        });
       error = registered.error;
       // El registro de patente liberada no conoce la ubicación en calle: se agrega
       // después (el trigger revalida cupo y coherencia del tramo).
@@ -682,9 +741,9 @@ export async function POST(request) {
     }
     if (error) {
       if (uploadedPhoto) await removeOrphanedPlatePhoto(current.db, uploadedPhoto.storagePath);
-      const releasedCode = releasedEligible ? rpcErrorCode(error) : null;
+      const releasedCode = releasedEligible ? releasedEntryErrorCode(error) : null;
       if (releasedCode && RELEASED_ENTRY_ERRORS[releasedCode]) {
-        return fail(RELEASED_ENTRY_ERRORS[releasedCode], 409, { code: releasedCode === "RELEASED_PAYMENT_STAY_DUPLICATE" ? "VEHICLE_ALREADY_INSIDE" : "RELEASED_PAYMENT_CHANGED", releasedCode });
+        return fail(RELEASED_ENTRY_ERRORS[releasedCode], 409, { code: RELEASED_DUPLICATE_CODES.has(releasedCode) ? "VEHICLE_ALREADY_INSIDE" : "RELEASED_PAYMENT_CHANGED", releasedCode });
       }
       if (error.code === "23505") return fail("Este vehículo ya se encuentra dentro del estacionamiento.", 409, { code: "VEHICLE_ALREADY_INSIDE" });
       const locationCode = streetLocationErrorCode(error);
@@ -731,7 +790,9 @@ export async function POST(request) {
         debtNotice,
         platePhoto: { mode: platePhotoSettings.plateMode, printOnTicket: platePhotoSettings.printOnTicket, hasPhoto: photoLinked, linkFailed: photoLinkFailed },
         releasedPayment: releasedEligible
-          ? { applied: true, label: "PAGO LIBERADO", authorization: releasedCheckPayload(plate, releasedEntry).authorization, spots: { used: (releasedEntry.spots?.used || 0) + 1, total: releasedEntry.spots?.total || null } }
+          ? releasedEntry.model === "CLIENT"
+            ? { applied: true, label: releasedEntry.snapshot.ticket.label, detail: releasedEntry.snapshot.ticket.detail, authorization: releasedCheckPayload(plate, releasedEntry).authorization, spots: null }
+            : { applied: true, label: "PAGO LIBERADO", authorization: releasedCheckPayload(plate, releasedEntry).authorization, spots: { used: (releasedEntry.spots?.used || 0) + 1, total: releasedEntry.spots?.total || null } }
           : releasedEntry.decision !== ENTRY_DECISION.NOT_AUTHORIZED ? { applied: false, message: releasedEntry.message || null } : null,
       },
     }, { status: 201 });
@@ -748,6 +809,7 @@ export async function POST(request) {
     }
     if (releasedSnapshot && input.couponToken) return fail("Los cupones no aplican a patentes liberadas.", 409, { code: "RELEASED_PAYMENT_NO_COUPON" });
     let quote; try { quote = releasedSnapshot ? await quoteReleasedParkingStay(current.db, stay, releasedSnapshot, { now }) : await quoteParkingStay(current.db, stay, { couponToken: input.couponToken, now }); } catch (error) {
+      if (!["PARKING_NOT_FOUND", "COUPON_NOT_FOUND", "COUPON_ALREADY_USED", "COUPON_INACTIVE", "COUPON_WRONG_COMPANY", "COUPON_NOT_YET_VALID", "COUPON_EXPIRED"].includes(error?.message)) console.error("[data-entry:QUOTE]", error?.code, error?.message);
       const messages = { PARKING_NOT_FOUND: "El estacionamiento no existe.", COUPON_NOT_FOUND: "El cupón no existe.", COUPON_ALREADY_USED: "El cupón ya fue utilizado.", COUPON_INACTIVE: "El cupón no está activo.", COUPON_WRONG_COMPANY: "El cupón no corresponde a este estacionamiento.", COUPON_NOT_YET_VALID: "El cupón todavía no está vigente.", COUPON_EXPIRED: "El cupón está vencido." };
       return fail(messages[error.message] || "No fue posible calcular la tarifa.", 409);
     }
@@ -781,7 +843,7 @@ export async function POST(request) {
     let blockingAttempt = null;
     try { blockingAttempt = await activeCardAttemptOrNull(current.db, stay.id); }
     catch { return fail("No fue posible cerrar y pagar la estadía.", 503); }
-    if (blockingAttempt) return fail(CARD_ATTEMPT_ACTIVE_MESSAGE, 409, { code: "CARD_PAYMENT_ATTEMPT_ACTIVE" });
+    if (blockingAttempt) return fail(cardAttemptBlockedMessage(mapCardPaymentAttempt(blockingAttempt), CARD_ATTEMPT_ACTIVE_MESSAGE), 409, { code: "CARD_PAYMENT_ATTEMPT_ACTIVE" });
     let paymentCardType;
     try { paymentCardType = validatePaymentCardType(input.paymentMethod, input.paymentCardType); }
     catch { return fail("El tipo de tarjeta no es válido.", 400, { code: "INVALID_PAYMENT_CARD_TYPE" }); }
@@ -916,7 +978,7 @@ export async function POST(request) {
     let unpaidBlockingAttempt = null;
     try { unpaidBlockingAttempt = await activeCardAttemptOrNull(current.db, stay.id); }
     catch { return fail("No fue posible registrar la salida sin pago.", 503); }
-    if (unpaidBlockingAttempt) return fail(CARD_ATTEMPT_ACTIVE_MESSAGE, 409, { code: "CARD_PAYMENT_ATTEMPT_ACTIVE" });
+    if (unpaidBlockingAttempt) return fail(cardAttemptBlockedMessage(mapCardPaymentAttempt(unpaidBlockingAttempt), CARD_ATTEMPT_ACTIVE_MESSAGE), 409, { code: "CARD_PAYMENT_ATTEMPT_ACTIVE" });
     let marked;
     try {
       marked = await markStayUnpaid(current.db, { stayId: stay.id, parkingId: current.actor.parkingId, actor: current.actor, shiftId: posShift.id, notes: sanitizeUnpaidNotes(input.notes) });

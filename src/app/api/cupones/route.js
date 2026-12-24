@@ -6,6 +6,7 @@ import { PERMISSIONS } from "@/lib/auth/permissions.mjs";
 import { COUPONS_DISABLED_ERROR, couponsEnabled } from "@/lib/cupones/couponsAvailability.mjs";
 import { couponsActiveForCompany, loadCouponModuleState } from "@/lib/cupones/couponModuleServer";
 import { adminModuleView, COUPON_MODULE_INACTIVE_ERROR } from "@/lib/cupones/couponModuleCore.mjs";
+import { quickBenefitError } from "@/lib/cupones/couponQuickCreate.mjs";
 
 const selection = "*,company:companies!coupons_company_id_fkey(business_name,trade_name),issuing_merchant:coupon_merchants!coupons_merchant_id_fkey(code,name),redeeming_merchant:coupon_merchants!coupons_redeeming_merchant_id_fkey(code,name)";
 const responseError = (error, status = 400) => NextResponse.json({ error }, { status });
@@ -37,7 +38,10 @@ export async function POST(request) {
   const actor = remainingActor(auth.context); const input = await request.json();
   const validFrom = new Date(input.validFrom); const expiresAt = new Date(input.expiresAt);
   if (!input.name?.trim()) return responseError("El nombre es obligatorio.");
-  if (!["PERCENTAGE", "FIXED_AMOUNT", "FREE_MINUTES"].includes(input.benefitType) || !(Number(input.value) > 0)) return responseError("El beneficio no es valido.");
+  // Solo descuento en pesos o % del total a cobrar (SOL-2026-12-18-002). Los cupones
+  // de minutos gratis ya emitidos siguen valiendo en el POS; no se crean nuevos.
+  const benefitError = quickBenefitError(input.benefitType, input.value);
+  if (benefitError) return responseError(benefitError);
   if (!(expiresAt > validFrom)) return responseError("La expiracion debe ser posterior al inicio de vigencia.");
   let merchantQuery = auth.db.from("coupon_merchants").select("id,company_id").eq("id", input.merchantId).eq("status", "ACTIVE");
   if (!actor.isPlatformAdmin) merchantQuery = merchantQuery.eq("company_id", actor.companyId);
