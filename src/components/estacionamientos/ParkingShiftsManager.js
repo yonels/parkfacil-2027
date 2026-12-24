@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
+import { useWizardReturnHref } from "@/components/companySetup/wizardReturnStore";
 import { isParkingActive } from "@/lib/parkingActiveGuard.mjs";
 import { SHIFT_STATUS_LABELS, shiftOperatorOptions, shiftStatusOptionsForParking, shiftSupervisorOptions } from "@/lib/turnosParkingCore.mjs";
 
@@ -33,7 +35,12 @@ const statusTone = {
   CANCELLED: "bg-rose-50 text-rose-800",
 };
 
-export default function ParkingShiftsManager({ parking, structure }) {
+// returnHrefAfterCreate: en la pantalla de turnos del configurador, al crear un turno se vuelve
+// a él (o al asistente, si se abrió desde allí), igual que niveles y tarifas. Los demás usos
+// (Off Street → Turnos, ficha) no lo pasan y se quedan donde están (SOL-2026-12-24-002).
+export default function ParkingShiftsManager({ parking, structure, returnHrefAfterCreate = null }) {
+  const router = useRouter();
+  const wizardReturnHref = useWizardReturnHref(usePathname());
   const [shifts, setShifts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -153,6 +160,10 @@ export default function ParkingShiftsManager({ parking, structure }) {
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || `No fue posible ${editingShiftId ? "actualizar" : "crear"} el turno.`);
+      if (returnHrefAfterCreate && !editingShiftId) {
+        router.push(wizardReturnHref || returnHrefAfterCreate);
+        return;
+      }
       setShifts((current) => editingShiftId ? current.map((item) => item.id === body.data.id ? body.data : item) : [body.data, ...current]);
       resetForm();
     } catch (cause) {

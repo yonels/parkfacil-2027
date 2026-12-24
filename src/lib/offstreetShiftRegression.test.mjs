@@ -20,7 +20,7 @@ test("crear Off Street sin asignación ni supervisor envía solicitud sin acceso
   const errors=[],saving=[];let submitted,reset=false;
   const dependencies={selectedAssignment:null,allowOffStreetDirectOperator:true,
     form:{operatorId:"operador-ficticio",assignmentId:"",supervisorId:"",date:"2026-10-08",scheduledStart:"07:00",scheduledEnd:"17:00",status:"PROGRAMMED",notes:""},
-    parking:{code:"FICTICIO"},editingShiftId:"",setFormError:error=>errors.push(error),setSaving:value=>saving.push(value),
+    parking:{code:"FICTICIO"},editingShiftId:"",returnHrefAfterCreate:null,setFormError:error=>errors.push(error),setSaving:value=>saving.push(value),
     authenticatedFetch:async(url,options)=>{submitted={url,payload:JSON.parse(options.body)};return {ok:true,json:async()=>({data:{id:"turno-ficticio"}})};},
     setShifts:update=>assert.equal(update([])[0].id,"turno-ficticio"),resetForm:()=>{reset=true;}};
   const submit=new Function(...Object.keys(dependencies),`${submitSource};return submit;`)(...Object.values(dependencies));

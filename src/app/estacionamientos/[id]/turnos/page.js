@@ -15,6 +15,6 @@ export default async function ParkingShiftsPage({ params }) {
 
   return <AppShell title="Turnos del estacionamiento" description={parking.name}><div className="space-y-6">
     <PageHeader title="Turnos" description={`${parking.name} · ${parking.code}`} backHref={`/estacionamientos/${parking.code}/configuracion`} />
-    <ParkingShiftsManager parking={parking} structure={structure} />
+    <ParkingShiftsManager parking={parking} structure={structure} returnHrefAfterCreate={`/estacionamientos/${parking.code}/configuracion`} />
   </div></AppShell>;
 }
