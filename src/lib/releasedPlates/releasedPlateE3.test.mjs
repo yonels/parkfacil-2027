@@ -56,7 +56,7 @@ test("D1: la salida cobra solo los minutos previos al inicio (cobertura del snap
 });
 
 test("D1: la RPC aplica la misma regla de mismo día calendario y registra before_start", async () => {
-  const sql = await readFile(new URL("../../../supabase/migrations/20261224230000_released_plate_regularization_and_pre_start.sql", import.meta.url), "utf8");
+  const sql = await readFile(new URL("../../../supabase/migrations/20261224214812_released_plate_regularization_and_pre_start.sql", import.meta.url), "utf8");
   assert.match(sql, /\(v_now at time zone v_tz\)::date <> \(v_auth\.valid_from at time zone v_tz\)::date/);
   assert.match(sql, /'before_start', v_now < v_auth\.valid_from/);
 });
@@ -118,7 +118,7 @@ test("D2: una estadía del modelo cliente se puede cerrar o anular; anulada, ya 
 });
 
 test("D2: la RPC exige administrador, motivo y estadía del modelo cliente, sin tocar dinero", async () => {
-  const sql = await readFile(new URL("../../../supabase/migrations/20261224230000_released_plate_regularization_and_pre_start.sql", import.meta.url), "utf8");
+  const sql = await readFile(new URL("../../../supabase/migrations/20261224214812_released_plate_regularization_and_pre_start.sql", import.meta.url), "utf8");
   const fn = sql.slice(sql.indexOf("create or replace function public.released_plate_regularize_stay"));
   assert.match(fn, /released_payment_admin_actor\(p_actor_id, p_parking_id\)/);
   assert.match(fn, /RELEASED_PAYMENT_REASON_REQUIRED/);
