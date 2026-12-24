@@ -81,7 +81,7 @@ function EstadoDialog({ empresa, deactivating, onClose, onChanged }) {
           </select></label> : null}
         <label className="block font-semibold text-slate-700">{deactivating ? `Detalle${reasonCode === "OTHER" ? "" : " (opcional)"}` : "Motivo de la reactivación"}
           <textarea value={detail} maxLength={500} rows={3} required={!deactivating || reasonCode === "OTHER"} minLength={!deactivating || reasonCode === "OTHER" ? 5 : undefined} onChange={(event) => setDetail(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
-        {last ? <p className="text-xs text-slate-500" data-testid="empresa-estado-ultimo">Último cambio: {COMPANY_REASON_LABELS[last.reason_code] || last.reason_code}{last.reason_detail ? ` (${last.reason_detail})` : ""}, {dateTime(last.created_at)}{last.actor_email ? `, ${last.actor_email}` : ""}.</p> : null}
+        {last ? <p className="text-xs text-slate-500" data-testid="empresa-estado-ultimo">Último cambio: {COMPANY_REASON_LABELS[last.reason_code] || last.reason_code}{last.reason_detail ? ` (${last.reason_detail})` : ""}, {dateTime(last.created_at)}{last.actor_email ? `, ${last.actor_email}` : ""}{last.origin === "CRM" ? ", desde el CRM" : ""}.</p> : null}
         {error ? <p role="alert" className="rounded-xl bg-red-50 p-3 font-semibold text-red-700">{error}</p> : null}
       </div>
       <footer className="flex justify-end gap-3 border-t border-slate-200 bg-slate-50 p-4">

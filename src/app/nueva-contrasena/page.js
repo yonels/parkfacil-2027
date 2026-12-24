@@ -10,7 +10,7 @@ import {
   LockKeyhole,
 } from "lucide-react";
 
-import { getSupabaseBrowserClient } from "@/lib/supabaseBrowser";
+import { authenticatedFetch, getSupabaseBrowserClient } from "@/lib/supabaseBrowser";
 
 const LONGITUD_MINIMA = 8;
 
@@ -177,13 +177,28 @@ export default function NuevaContrasenaPage() {
       const supabase =
         getSupabaseBrowserClient();
 
-      const { error: updateError } =
-        await supabase.auth.updateUser({
-          password,
-        });
+      // Si la cuenta aún tiene su clave temporal, el servidor guarda la nueva y
+      // quita la obligación de cambiarla (SOL-2026-12-24-002).
+      const cambio = await authenticatedFetch("/api/auth/cambiar-clave", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      if (cambio.status === 400) {
+        const respuesta = await cambio.json().catch(() => ({}));
+        setError(respuesta.error || "Revisa la nueva contraseña.");
+        return;
+      }
 
-      if (updateError) {
-        throw updateError;
+      if (!cambio.ok) {
+        const { error: updateError } =
+          await supabase.auth.updateUser({
+            password,
+          });
+
+        if (updateError) {
+          throw updateError;
+        }
       }
 
       await supabase.auth.signOut();

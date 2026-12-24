@@ -129,8 +129,10 @@ export const navigationItems = [
         icon: TicketPercent,
         activePrefix: "/cupones",
         children: [
-          { href: "/cupones", label: "Consultar cupones" },
-          { href: "/cupones/crear", label: "Crear cupones" },
+          { href: "/cupones/configurar", label: "Configurar cupones" },
+          // SOL-2026-12-18-002: «Crear» y «Consultar» eran la misma pantalla; queda una
+          // sola opción «Cupones» (/cupones/crear redirige con el formulario abierto).
+          { href: "/cupones", label: "Cupones" },
           { href: "/cupones/eliminar", label: "Eliminar cupones" },
         ],
       },

@@ -111,3 +111,40 @@ test("sendCompanyEnrollmentEmail: fallo de envío -- se registra failed, se reto
   const updatedTrace = supabase.traces.find((t) => t.update && t.estado === "failed");
   assert.ok(updatedTrace, "debe registrar el fallo en la traza para permitir reintento");
 });
+
+test("buildCompanyEnrollmentEmailHtml: cada rol recibe su enlace (SOL-2026-12-24-002)", () => {
+  const html = buildCompanyEnrollmentEmailHtml({ company: { businessName: "Parkfacil SpA" }, accounts: ACCOUNTS });
+  assert.match(html, /Administrador — Portal Cliente: <a href="https:\/\/cliente\.parkfacilapp\.cl"/);
+  assert.match(html, /Operadores — POS: <a href="https:\/\/cliente\.parkfacilapp\.cl\/pos\/login"/);
+});
+
+test("correo de bienvenida: servicio, primeros pasos y soporte; sin datos no inventa líneas (SOL-2026-12-24-002)", () => {
+  const html = buildCompanyEnrollmentEmailHtml({ company: { businessName: "Demo SpA" }, accounts: ACCOUNTS, parking: { name: "Central <b>", code: "EMP-1-01", address: "Calle 1", district: "Santiago", city: "Santiago" }, plan: "PROFESSIONAL", contractedSpaces: 50 });
+  assert.match(html, /ParkFacil Business/);
+  assert.match(html, /Central &lt;b&gt; \(EMP-1-01\)/);
+  assert.match(html, /Calle 1, Santiago</);
+  assert.match(html, /Plazas contratadas: <strong[^>]*>50</);
+  assert.match(html, /Primeros pasos/);
+  for (const support of ["https://www.parkfacilapp.cl/soporte", "info@parkfacil.cl", "https://wa.me/56966514044"]) assert.ok(html.includes(support));
+  const bare = buildCompanyEnrollmentEmailHtml({ company: { businessName: "Demo SpA" }, accounts: ACCOUNTS, plan: "UNASSIGNED", isResend: true });
+  assert.doesNotMatch(bare, /Su servicio|Plazas contratadas|Primeros pasos|undefined|null/);
+});
+
+test("copia completa al representante legal: un solo correo, con copia visible y registrada; sin duplicar si es el mismo", async () => {
+  const send = async (representativeEmail) => {
+    const supabase = createSupabase();
+    let mail;
+    const result = await sendCompanyEnrollmentEmail({ supabase, companyId: "emp-1", company: { businessName: "Demo SpA" }, contactEmail: "info@cliente.cl", representativeEmail, accounts: ACCOUNTS, sendMail: async (payload) => { mail = payload; return { ok: true }; } });
+    return { mail, result, trace: supabase.traces[0].destinatario };
+  };
+  const copied = await send(" Gerencia@Cliente.CL ");
+  assert.equal(copied.mail.cc, "gerencia@cliente.cl");
+  assert.equal(copied.result.copyEmail, "gerencia@cliente.cl");
+  assert.equal(copied.trace, "info@cliente.cl, gerencia@cliente.cl");
+  assert.match(copied.mail.html, /con copia al representante legal: gerencia@cliente\.cl/);
+  for (const same of ["INFO@cliente.cl", ""]) {
+    const single = await send(same);
+    assert.equal("cc" in single.mail, false);
+    assert.equal(single.trace, "info@cliente.cl");
+  }
+});

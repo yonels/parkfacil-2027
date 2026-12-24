@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
+import { useWizardReturnHref } from "@/components/companySetup/wizardReturnStore";
 import { isParkingActive } from "@/lib/parkingActiveGuard.mjs";
-import { SHIFT_STATUS_LABELS, shiftStatusOptionsForParking } from "@/lib/turnosParkingCore.mjs";
+import { busyShiftOperators, busyShiftReason, SHIFT_STATUS_LABELS, shiftOperatorChoices, shiftOperatorOptions, shiftStatusOptionsForParking, shiftSupervisorOptions } from "@/lib/turnosParkingCore.mjs";
 
 const emptyForm = {
   operatorId: "",
@@ -33,8 +35,14 @@ const statusTone = {
   CANCELLED: "bg-rose-50 text-rose-800",
 };
 
-export default function ParkingShiftsManager({ parking, structure }) {
+// returnHrefAfterCreate: en la pantalla de turnos del configurador, al crear un turno se vuelve
+// a él (o al asistente, si se abrió desde allí), igual que niveles y tarifas. Los demás usos
+// (Off Street → Turnos, ficha) no lo pasan y se quedan donde están (SOL-2026-12-24-002).
+export default function ParkingShiftsManager({ parking, structure, returnHrefAfterCreate = null }) {
+  const router = useRouter();
+  const wizardReturnHref = useWizardReturnHref(usePathname());
   const [shifts, setShifts] = useState([]);
+  const [openShifts, setOpenShifts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -70,6 +78,15 @@ export default function ParkingShiftsManager({ parking, structure }) {
   // Off Street: el turno de recinto se crea eligiendo operador (asignación base automática);
   // las asignaciones a tramos de calle (SOL-2026-10-23-001) no cambian eso.
   const allowOffStreetDirectOperator = parking.type === "OFF_STREET";
+  // Solo personas de la empresa del estacionamiento (SOL-2026-12-14-001).
+  const editingOperatorId = editingShift?.operator_id || "";
+  const editingSupervisorId = editingShift?.supervisor_id || "";
+  const operatorOptions = shiftOperatorOptions(users, parking, [editingOperatorId]);
+  const busyOperators = busyShiftOperators({ openShifts, shifts, parking, editingShiftId });
+  const operatorChoices = shiftOperatorChoices(operatorOptions, busyOperators, form.status);
+  const selectedBusyShift = allowOffStreetDirectOperator && !editingOpen ? busyOperators.get(form.operatorId) : null;
+  const operatorBlocked = Boolean(selectedBusyShift) && form.status === "OPEN";
+  const supervisorOptions = shiftSupervisorOptions(users, parking, [editingSupervisorId]);
 
   useEffect(() => {
     let active = true;
@@ -83,6 +100,7 @@ export default function ParkingShiftsManager({ parking, structure }) {
         const usersBody = usersResponse ? await usersResponse.json().catch(() => ({})) : {};
         if (!active) return;
         setShifts(shiftBody.data || []);
+        setOpenShifts(shiftBody.openShifts || []);
         setUsers(Array.isArray(usersBody.data) ? usersBody.data : []);
       })
       .catch((cause) => { if (active) setError(cause.message); })
@@ -148,6 +166,10 @@ export default function ParkingShiftsManager({ parking, structure }) {
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || `No fue posible ${editingShiftId ? "actualizar" : "crear"} el turno.`);
+      if (returnHrefAfterCreate && !editingShiftId) {
+        router.push(wizardReturnHref || returnHrefAfterCreate);
+        return;
+      }
       setShifts((current) => editingShiftId ? current.map((item) => item.id === body.data.id ? body.data : item) : [body.data, ...current]);
       resetForm();
     } catch (cause) {
@@ -236,19 +258,21 @@ export default function ParkingShiftsManager({ parking, structure }) {
         {!parkingActive ? <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Este estacionamiento aún no está activo: el turno queda «Programado» y podrás abrirlo después de activarlo desde <Link href={`/estacionamientos/${parking.code}/configuracion`} className="font-semibold underline">Configuración y activación</Link>.</p> : null}
         {editingOpen ? <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Turno abierto: aquí solo cambian el supervisor, el horario programado y las observaciones. Para terminarlo usa «Cerrar turno».</p> : null}
         {allowOffStreetDirectOperator ? <p className="rounded-2xl border border-cyan-200 bg-cyan-50 p-3 text-sm text-cyan-900">Off Street: cuando no existen asignaciones de estructura, el sistema genera una asignación operativa base para el operador seleccionado.</p> : null}
+        {allowOffStreetDirectOperator && !loading && !operatorOptions.length ? <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Esta empresa no tiene operadores activos. Créalos o actívalos desde <Link href="/usuarios" className="font-semibold underline">Usuarios</Link>.</p> : null}
         <div className="grid gap-4 md:grid-cols-2">
           {allowOffStreetDirectOperator
-            ? <Field label="Operador"><select value={form.operatorId} disabled={editingOpen} onChange={(event) => set("operatorId", event.target.value)} className={inputClass}><option value="">Seleccionar operador</option>{users.map((user) => <option key={user.id} value={user.id}>{user.nombreCompleto}</option>)}</select></Field>
+            ? <Field label="Operador"><select value={form.operatorId} disabled={editingOpen} onChange={(event) => set("operatorId", event.target.value)} className={inputClass}><option value="">Seleccionar operador</option>{operatorChoices.map((item) => <option key={item.id} value={item.id} disabled={item.disabled}>{item.label}</option>)}</select></Field>
             : <Field label="Asignación"><select value={form.assignmentId} onChange={(event) => set("assignmentId", event.target.value)} className={inputClass}><option value="">Seleccionar asignación</option>{assignmentOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></Field>}
           <Field label={editingShiftId ? "Estado" : "Estado inicial"}><select value={form.status} disabled={editingOpen} onChange={(event) => set("status", event.target.value)} className={inputClass}>{statusOptions.map((status) => <option key={status} value={status}>{SHIFT_STATUS_LABELS[status]}</option>)}</select></Field>
           <Field label="Fecha"><input type="date" value={form.date} disabled={editingOpen} onChange={(event) => set("date", event.target.value)} className={inputClass} /></Field>
-          <Field label="Supervisor (opcional)"><select value={form.supervisorId} onChange={(event) => set("supervisorId", event.target.value)} className={inputClass}><option value="">Sin supervisor</option>{users.map((user) => <option key={user.id} value={user.id}>{user.nombreCompleto}</option>)}</select></Field>
+          <Field label="Supervisor (opcional)"><select value={form.supervisorId} onChange={(event) => set("supervisorId", event.target.value)} className={inputClass}><option value="">Sin supervisor</option>{supervisorOptions.map((user) => <option key={user.id} value={user.id}>{user.nombreCompleto}</option>)}</select></Field>
           <Field label="Hora programada de inicio"><input type="time" value={form.scheduledStart} onChange={(event) => set("scheduledStart", event.target.value)} className={inputClass} /></Field>
           <Field label="Hora programada de término"><input type="time" value={form.scheduledEnd} onChange={(event) => set("scheduledEnd", event.target.value)} className={inputClass} /></Field>
         </div>
+        {selectedBusyShift ? <p role={operatorBlocked ? "alert" : "status"} className={`rounded-2xl border p-3 text-sm ${operatorBlocked ? "border-rose-200 bg-rose-50 text-rose-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>Este operador tiene un {busyShiftReason(selectedBusyShift)}. {operatorBlocked ? "Ciérralo o elige otro operador para abrir el turno." : "Puedes programarlo, pero deberá cerrar ese turno antes de abrir este."}</p> : null}
         <Field label="Observaciones"><textarea value={form.notes} onChange={(event) => set("notes", event.target.value)} rows={3} className={inputClass} /></Field>
         <p className="text-xs text-slate-500">Los turnos cerrados o en proceso de cierre siguen protegidos y no se modifican desde esta pantalla.</p>
-        <div className="flex justify-end"><button type="submit" disabled={saving} className="rounded-full bg-[#3150D8] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{saving ? "Guardando…" : editingShiftId ? "Actualizar turno" : "Crear turno"}</button></div>
+        <div className="flex justify-end"><button type="submit" disabled={saving || operatorBlocked} className="rounded-full bg-[#3150D8] disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{saving ? "Guardando…" : editingShiftId ? "Actualizar turno" : "Crear turno"}</button></div>
       </form>}
     </section>
   </div>;

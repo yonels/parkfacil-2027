@@ -11,6 +11,13 @@ export const COMPANY_REASON_LABELS = Object.freeze({
   REACTIVATION: "Reactivación",
 });
 
+// Errores de set_company_service_status, para Root y para el CRM.
+export const COMPANY_STATUS_ERRORS = Object.freeze({
+  COMPANY_NOT_FOUND: [404, "No se encontró la empresa solicitada."],
+  COMPANY_STATUS_NOT_MANAGEABLE: [409, "El estado de esta empresa no se puede cambiar desde aquí."],
+  COMPANY_STATUS_UNCHANGED: [409, "La empresa ya tiene ese estado. Actualiza la página."],
+});
+
 export const PUBLIC_SERVICE_UNAVAILABLE_MESSAGE = "Este servicio no está disponible en este momento.";
 
 const clean = (value) => String(value ?? "").trim();

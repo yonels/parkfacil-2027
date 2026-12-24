@@ -153,6 +153,9 @@ export default function FacturacionPage() {
   };
 
   const closeModule = () => {
+    // Abierta desde una etapa del ciclo: «Volver» regresa al ciclo con la misma empresa y período, no al menú
+    // (pedido del usuario 2026-12-19, SOL-2026-11-05-005).
+    if (cycleReturn) { openModule("ciclo"); return; }
     window.history.replaceState(null, "", "/facturacion");
     setActiveModuleId(null);
   };
@@ -200,7 +203,7 @@ export default function FacturacionPage() {
           </>
         ) : (
           <section key={`${activeModule.id}-${moduleVisit}`} className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#3150D8]">Planilla de Facturación</p><h2 className="mt-1 text-2xl font-bold text-[#041E42]">{activeModule.title}</h2><p className="mt-1 text-sm text-slate-600">{activeModule.description}</p></div><button type="button" onClick={closeModule} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-[#041E42] shadow-sm hover:bg-slate-50"><ArrowLeft className="h-4 w-4" /> Volver a Facturación</button></div>
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#3150D8]">Planilla de Facturación</p><h2 className="mt-1 text-2xl font-bold text-[#041E42]">{activeModule.title}</h2><p className="mt-1 text-sm text-slate-600">{activeModule.description}</p></div><button type="button" onClick={closeModule} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-[#041E42] shadow-sm hover:bg-slate-50"><ArrowLeft className="h-4 w-4" /> {cycleReturn ? "Volver al ciclo" : "Volver a Facturación"}</button></div>
             {cycleReturn ? <CycleReturnBar key={`${cycleReturn.companyId}-${cycleReturn.at}`} value={cycleReturn} onBack={() => openModule("ciclo")} onDismiss={() => setReturnDismissed((n) => n + 1)} /> : null}
             {activeModule.id === "prefacturacion" ? <PreinvoiceWorkspace columns={activeModule.columns} /> : activeModule.id === "cuenta-corriente" ? <AccountWorkspace columns={activeModule.columns} /> : activeModule.id === "conciliacion" ? <ReconciliationWorkspace /> : activeModule.id === "facturas" ? <><DocumentJobPanel /><DocumentWorkspace type="INVOICE" /></> : activeModule.id === "notas-credito" ? <DocumentWorkspace type="CREDIT_NOTE" /> : activeModule.id === "notas-debito" ? <DocumentWorkspace type="DEBIT_NOTE" /> : activeModule.id === "configuracion" ? <BillingSettingsWorkspace /> : activeModule.id === "folios" ? <FoliosPanel /> : activeModule.id === "catalogo" ? <CatalogWorkspace /> : activeModule.id === "servicios" ? <CompanyServicesWorkspace /> : activeModule.id === "documentos-emitidos" ? <IssuedDocumentsWorkspace /> : activeModule.id === "ciclo" ? <BillingCycleWorkspace /> : activeModule.id === "notas" ? <NotesWorkspace /> : activeModule.id === "historial" ? <ClientHistoryWorkspace /> : <ParkFacilDataGrid storageKey={`facturacion:${activeModule.id}`} columns={activeModule.columns} rows={[]} globalSearchPlaceholder={`Buscar en ${activeModule.title.toLowerCase()}...`} emptyMessage="Sin registros" exportFilename={`facturacion_${activeModule.id}`} exportSheetName={activeModule.title} />}
           </section>

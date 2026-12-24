@@ -16,6 +16,17 @@
   "git": {
     "deploymentEnabled": {
       "feature/pago-liberado-e3": false,
+      "fix/cupones-imprimir-lote": false,
+      "fix/cupones-administrar": false,
+      "fix/cupones-ver-contratacion": false,
+      "feature/cupones-configurar": false,
+      "feature/contratacion-crm-correlativo": false,
+      "feature/cupones-activar-modulo": false,
+      "feature/cupones-simplificado": false,
+      "feature/turnos-offstreet-empresa": false,
+      "feature/arbol-usuarios-clave": false,
+      "feature/estacionamientos-arbol-usuarios": false,
+      "feature/turnos-lista-operadores": false,
       "fix/inspector-copia-sms-impresion": false,
       "feature/inspectores-por-cliente": false,
       "feature/configuracion-ramas": false,
