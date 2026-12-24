@@ -24,7 +24,7 @@ export const COMPANY_PLAN_OPTIONS = [
 export function emptyWizardDraft() {
   return {
     done: { 1: false, 2: false, 3: false },
-    company: { rut: "", businessName: "", tradeName: "", businessActivity: "", contactEmail: "", mobilePhone: "", address: "", district: "", city: "", region: "", plan: "" },
+    company: { rut: "", businessName: "", tradeName: "", businessActivity: "", contactEmail: "", representativeEmail: "", mobilePhone: "", address: "", district: "", city: "", region: "", plan: "" },
     parking: { name: "", address: "", district: "", city: "", region: "" },
     users: { administrator: "", operator1: "", operator2: "" },
     createdCompanyId: null,
@@ -80,6 +80,7 @@ export function validateCompanyStep(company, existingRuts = []) {
   if (!text(company?.businessName)) errors.businessName = "Escribe la razón social, tal como aparece en el SII.";
   if (!text(company?.businessActivity)) errors.businessActivity = "Escribe el giro.";
   if (!isValidContactEmail(company?.contactEmail)) errors.contactEmail = "Escribe un correo válido: ahí llegan los usuarios y claves.";
+  if (text(company?.representativeEmail) && !isValidContactEmail(text(company.representativeEmail).toLowerCase())) errors.representativeEmail = "Escribe un correo válido o deja el campo vacío.";
   if (!COMPANY_PLAN_OPTIONS.some((option) => option.value === company?.plan)) errors.plan = "Elige el plan contratado.";
   if (text(company?.mobilePhone) && !normalizeChileanMobile(company.mobilePhone).ok) errors.mobilePhone = "El móvil debe tener el formato +56 9 XXXX XXXX.";
   return errors;
@@ -126,6 +127,8 @@ export function buildCompanyCreatePayload(draft) {
     rutNumber: rut?.number || "",
     rutDv: rut?.dv || "",
     contactEmail: text(draft.company.contactEmail).toLowerCase(),
+    representativeEmail: text(draft.company.representativeEmail).toLowerCase(),
+    ...(draft.origin?.spaces ? { contractedSpaces: draft.origin.spaces } : {}),
     mobilePhone: mobile?.ok ? mobile.value : "",
     address: text(draft.company.address),
     district: text(draft.company.district),

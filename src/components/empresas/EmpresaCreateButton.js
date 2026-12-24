@@ -30,6 +30,7 @@ const companyFields = [
   ["region", "Región", "text", false],
   ["country", "País", "text", false],
   ["legalRepresentative", "Representante legal", "text", false],
+  ["representativeEmail", "Correo del representante legal (recibe copia con las claves)", "email", false],
 ];
 
 function emptyAccount() {
@@ -40,7 +41,7 @@ function emptyForm() {
   return {
     businessName: "", tradeName: "", businessActivity: "", contactEmail: "", phone: "",
     mobilePhone: "", website: "", address: "", district: "", city: "", region: "Metropolitana",
-    country: "Chile", legalRepresentative: "", rutNumber: "", rutDv: "", notes: "", products: [],
+    country: "Chile", legalRepresentative: "", representativeEmail: "", rutNumber: "", rutDv: "", notes: "", products: [],
     administrator: emptyAccount(), operator1: emptyAccount(), operator2: emptyAccount(),
   };
 }
@@ -67,6 +68,7 @@ function validateForm(form, existingEmpresas) {
   if (!/^\d{7,8}$/.test(form.rutNumber.trim())) errors.push("El RUT debe contener 7 u 8 dígitos, sin puntos ni guion.");
   if (!/^[0-9Kk]$/.test(form.rutDv.trim())) errors.push("El dígito verificador debe ser un número o K.");
   if (!validEmail(form.contactEmail)) errors.push("El correo de contacto de la empresa es obligatorio y debe ser válido.");
+  if (form.representativeEmail.trim() && !validEmail(form.representativeEmail)) errors.push("El correo del representante legal no es válido.");
   if (!form.products.length) errors.push("Selecciona al menos un producto habilitado (Off Street y/o On Street).");
 
   const accounts = [
@@ -126,7 +128,7 @@ export default function EmpresaCreateButton({ existingEmpresas = [], onCreated }
           rutNumber: form.rutNumber, rutDv: form.rutDv, contactEmail: form.contactEmail, phone: form.phone,
           mobilePhone: form.mobilePhone, website: form.website, address: form.address,
           district: form.district, city: form.city, region: form.region, country: form.country,
-          legalRepresentative: form.legalRepresentative, notes: form.notes, products: form.products,
+          legalRepresentative: form.legalRepresentative, representativeEmail: form.representativeEmail, notes: form.notes, products: form.products,
           administrator: form.administrator, operators: [form.operator1, form.operator2],
         }),
       });
@@ -186,7 +188,7 @@ export default function EmpresaCreateButton({ existingEmpresas = [], onCreated }
             {created._enrollment?.emailSent ? (
               <div className="mt-4 flex items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-blue-800">
                 <Mail className="h-5 w-5 shrink-0" />
-                <p className="text-sm">Las claves iniciales se enviaron por correo a <strong>{form.contactEmail}</strong>. Nadie, ni siquiera Root, puede volver a verlas aquí.</p>
+                <p className="text-sm">Las claves iniciales se enviaron por correo a <strong>{form.contactEmail}</strong>{created._enrollment.copyEmail ? <>, con copia a <strong>{created._enrollment.copyEmail}</strong></> : null}. Nadie, ni siquiera Root, puede volver a verlas aquí.</p>
               </div>
             ) : (
               <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
@@ -195,7 +197,7 @@ export default function EmpresaCreateButton({ existingEmpresas = [], onCreated }
                   <p className="text-sm">La empresa y las cuentas se crearon correctamente, pero el correo de enrolamiento no pudo enviarse{created._enrollment?.error ? `: ${created._enrollment.error}` : "."} Puedes generar credenciales nuevas y reenviar el acceso.</p>
                 </div>
                 <div className="mt-3">
-                  <EmpresaEnrolamientoResendButton companyId={created.id} onResult={(body) => setCreated((current) => ({ ...current, _accounts: body.accounts, _enrollment: body.enrollment }))} />
+                  <EmpresaEnrolamientoResendButton companyId={created.id} defaultCopyEmail={form.representativeEmail} onResult={(body) => setCreated((current) => ({ ...current, _accounts: body.accounts, _enrollment: body.enrollment }))} />
                 </div>
               </div>
             )}

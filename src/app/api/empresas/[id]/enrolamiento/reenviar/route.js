@@ -3,6 +3,7 @@ import { getSupabaseAdminClient } from "@/lib/supabaseServer";
 import { authorizeApiRequest, authorizationErrorResponse } from "@/lib/auth/apiAuthorization";
 import { requirePlatformAdmin } from "@/lib/auth/apiAuthorizationCore.mjs";
 import { resendCompanyEnrollment, CompanyEnrollmentResendError } from "@/lib/companyEnrollmentResendCore.mjs";
+import { isValidContactEmail } from "@/lib/companyContactCore.mjs";
 import { saveOperatorCredential } from "@/lib/operatorCredentialServer";
 
 // Reenvío de enrolamiento (DECISIÓN APROBADA 2026-09-10): rota la clave de
@@ -16,10 +17,16 @@ export async function POST(request, { params }) {
   try { requirePlatformAdmin(authorization.context); } catch (error) { return authorizationErrorResponse(request, error, authorization.context); }
 
   const { id } = await params;
+  const input = await request.json().catch(() => ({}));
+  const representativeEmail = String(input?.representativeEmail || "").trim().toLowerCase();
+  // Se valida antes de rotar claves: un error aquí no cambia nada.
+  if (representativeEmail && !isValidContactEmail(representativeEmail)) {
+    return NextResponse.json({ error: "El correo del representante legal no es válido.", code: "INVALID_REPRESENTATIVE_EMAIL" }, { status: 400 });
+  }
   const db = getSupabaseAdminClient();
 
   try {
-    const result = await resendCompanyEnrollment({ supabase: db, companyId: id, requestedBy: authorization.context.userId, saveCredential: (values) => saveOperatorCredential(db, values) });
+    const result = await resendCompanyEnrollment({ supabase: db, companyId: id, requestedBy: authorization.context.userId, representativeEmail, saveCredential: (values) => saveOperatorCredential(db, values) });
     return NextResponse.json(result, { status: result.enrollment.emailSent ? 200 : 502 });
   } catch (error) {
     if (error instanceof CompanyEnrollmentResendError) {
