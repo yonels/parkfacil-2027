@@ -9,9 +9,13 @@ import { BookOpen, Building2, ChevronRight, Lock, PanelLeftClose, PanelLeftOpen,
 import AppShell from "@/components/layout/AppShell";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
 import { STEP_COLORS } from "@/lib/companySetup/companySetupGuide.mjs";
+import { contractFromDraft, draftFromContract, draftWouldBeLost } from "@/lib/companySetup/assistedSetupCore.mjs";
+import BranchForm from "./BranchForm";
 import CompanySetupGuideDrawer from "./CompanySetupGuideDrawer";
 import CompanySetupWizard from "./CompanySetupWizard";
 import { STEP_ICONS } from "./companySetupIcons";
+import PendingContracts from "./PendingContracts";
+import { clearDraft, readDraft, writeDraft } from "./wizardDraftStore";
 import { forgetWizardReturn, rememberWizardReturn } from "./wizardReturnStore";
 
 const LOGO_COLORS = ["#3150D8", "#0891B2", "#7C3AED", "#EA580C", "#DB2777", "#0F766E", "#0284C7"];
@@ -52,6 +56,8 @@ export default function CompanySetupOverview() {
   // Asistente (F2): null = diagnóstico; { companyId } = asistente de una cuenta
   // ya creada; { companyId: null } = empresa nueva (borrador del navegador).
   const [wizard, setWizard] = useState(null);
+  // «Agregar sucursal»: { companyId, contract } o null.
+  const [branch, setBranch] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -63,8 +69,10 @@ export default function CompanySetupOverview() {
       setCompanies(data);
       setSelected((current) => current && data.some((company) => company.id === current.companyId) ? current : data[0] ? { companyId: data[0].id, index: 0 } : null);
       setOpen((current) => current.size || !data[0] ? current : new Set([data[0].id]));
+      return data;
     } catch (cause) {
       setError(cause.message);
+      return [];
     } finally {
       setLoading(false);
     }
@@ -91,6 +99,7 @@ export default function CompanySetupOverview() {
   }
 
   function openWizard(companyId = null) {
+    setBranch(null);
     setWizard({ companyId });
     setPanelOpen(false); // el asistente usa todo el ancho; el panel queda a un clic
     setAsistenteParam(companyId || "nueva");
@@ -105,6 +114,33 @@ export default function CompanySetupOverview() {
       setOpen((current) => new Set([...current, companyId]));
     }
   }
+
+  // «Preparar alta»: deja los pasos 1–3 escritos en el borrador. No crea nada.
+  function prepareContract(contract) {
+    const stored = readDraft();
+    if (draftWouldBeLost(stored, contract.number) && !window.confirm(`Hay un borrador sin terminar${stored.company.businessName ? ` de ${stored.company.businessName}` : ""}. ¿Reemplazarlo por el contrato ${contract.number}?`)) return;
+    if (stored?.origin?.number !== contract.number || stored.createdCompanyId) writeDraft(draftFromContract(contract));
+    openWizard(null);
+  }
+
+  function openBranch(companyId, contract = null) {
+    setWizard(null);
+    setAsistenteParam(null);
+    setBranch({ companyId, contract });
+  }
+
+  async function branchCreated(companyId, parkingId) {
+    // El borrador del mismo contrato ya no sirve: quedó como sucursal.
+    if (branch?.contract && readDraft()?.origin?.number === branch.contract.number) clearDraft();
+    const data = await load();
+    const index = data.find((item) => item.id === companyId)?.parkings.findIndex((item) => item.id === parkingId) ?? -1;
+    setSelected({ companyId, index: Math.max(index, 0) });
+    setOpen((current) => new Set([...current, companyId]));
+    setPanelOpen(true);
+    setBranch(null);
+  }
+
+  const branchCompany = branch ? companies.find((item) => item.id === branch.companyId) || null : null;
 
   const visible = useMemo(() => {
     const term = filter.trim().toLowerCase();
@@ -124,12 +160,14 @@ export default function CompanySetupOverview() {
       return next;
     });
     setSelected({ companyId, index: 0 });
+    setBranch(null);
     if (wizard) exitWizard();
   }
 
   return (
     <AppShell title="Configurar empresa" description="Siete pasos, siete preguntas: qué tiene completo cada cuenta, qué le falta y un asistente para crear empresas nuevas.">
       {error ? <p role="alert" className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{error}</p> : null}
+      {!wizard && !branch ? <PendingContracts onPrepare={prepareContract} onBranch={(item, contract) => openBranch(item.id, contract)} /> : null}
       <div className="flex flex-col items-start gap-5 lg:flex-row">
         {/* Panel lateral propio de la pantalla: árbol Empresa → Estacionamientos, plegable. */}
         <aside className={`w-full shrink-0 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm lg:sticky lg:top-4 ${panelOpen ? "lg:w-[280px]" : "lg:w-14"}`}>
@@ -168,7 +206,7 @@ export default function CompanySetupOverview() {
                         {isOpen ? item.parkings.map((entry, index) => {
                           const isSelected = selected?.companyId === item.id && selected?.index === index;
                           return (
-                            <button key={entry.id || "sin-estacionamiento"} type="button" onClick={() => { setSelected({ companyId: item.id, index }); if (wizard) exitWizard(); }} title={entry.name} className={`ml-6 block w-[calc(100%-1.5rem)] rounded-r-xl border-l-2 px-2.5 py-1.5 text-left ${isSelected ? "border-[#3150D8] bg-indigo-50" : "border-slate-200 hover:bg-slate-50"}`}>
+                            <button key={entry.id || "sin-estacionamiento"} type="button" onClick={() => { setSelected({ companyId: item.id, index }); setBranch(null); if (wizard) exitWizard(); }} title={entry.name} className={`ml-6 block w-[calc(100%-1.5rem)] rounded-r-xl border-l-2 px-2.5 py-1.5 text-left ${isSelected ? "border-[#3150D8] bg-indigo-50" : "border-slate-200 hover:bg-slate-50"}`}>
                               <span className="flex items-center gap-1.5 text-[12.5px] font-bold text-slate-800"><span className="min-w-0 truncate">{entry.name}</span><StatusPill parking={entry} /></span>
                               <StepDots steps={entry.steps} />
                             </button>
@@ -193,7 +231,9 @@ export default function CompanySetupOverview() {
 
         <div className="w-full min-w-0 flex-1">
           {wizard ? (
-            <CompanySetupWizard key={wizard.companyId || "nueva"} companies={companies} onReload={load} onExit={exitWizard} existingCompanyId={wizard.companyId} />
+            <CompanySetupWizard key={wizard.companyId || "nueva"} companies={companies} onReload={load} onExit={exitWizard} onAddBranch={(item) => openBranch(item.id, contractFromDraft(readDraft()))} existingCompanyId={wizard.companyId} />
+          ) : branchCompany ? (
+            <BranchForm key={`${branch.companyId}:${branch.contract?.number || ""}`} company={branchCompany} contract={branch.contract} onCancel={() => { setBranch(null); setPanelOpen(true); }} onCreated={branchCreated} />
           ) : company && parking ? (
             <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
               <div className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-gradient-to-r from-indigo-50 via-pink-50 to-cyan-50 px-6 py-5">
@@ -204,8 +244,9 @@ export default function CompanySetupOverview() {
                   <h2 className="text-xl font-bold text-[#041E42]">{company.name}</h2>
                   <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">{parking.name}{parking.code ? ` · ${parking.code}` : ""} <StatusPill parking={parking} /></p>
                 </div>
+                {parking.id ? <button type="button" onClick={() => openBranch(company.id)} className="ml-auto rounded-full border border-[#3150D8] bg-white px-4 py-2 text-sm font-bold text-[#3150D8] hover:bg-indigo-50">Agregar sucursal</button> : null}
                 {!parking.active && parking.id && company.parkings.length === 1 ? (
-                  <button type="button" onClick={() => openWizard(company.id)} className="ml-auto rounded-full bg-gradient-to-r from-[#3150D8] to-[#7C3AED] px-4 py-2 text-sm font-bold text-white shadow-md hover:brightness-110">Continuar en el asistente →</button>
+                  <button type="button" onClick={() => openWizard(company.id)} className="rounded-full bg-gradient-to-r from-[#3150D8] to-[#7C3AED] px-4 py-2 text-sm font-bold text-white shadow-md hover:brightness-110">Continuar en el asistente →</button>
                 ) : null}
               </div>
               {parking.active && parking.pendingCount ? (

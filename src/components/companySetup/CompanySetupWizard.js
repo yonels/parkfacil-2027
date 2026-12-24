@@ -10,28 +10,14 @@ import { ArrowLeft, BookOpen, Check, Lock, LogOut, Plus, RefreshCw, Trash2 } fro
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
 import { SETUP_STEPS } from "@/lib/companySetup/companySetupCore.mjs";
 import { STEP_COLORS, STEP_GUIDES } from "@/lib/companySetup/companySetupGuide.mjs";
-import { buildCompanyCreatePayload, canOpenWizardStep, currentWizardStep, defaultParkingCode, emptyWizardDraft, validateDraftStep } from "@/lib/companySetup/companySetupWizardCore.mjs";
+import { buildCompanyCreatePayload, canOpenWizardStep, COMPANY_PLAN_OPTIONS, currentWizardStep, defaultParkingCode, emptyWizardDraft, formatRut, parseRut, validateDraftStep } from "@/lib/companySetup/companySetupWizardCore.mjs";
+import { missingAssistedFields } from "@/lib/companySetup/assistedSetupCore.mjs";
 import CompanySetupGuideDrawer from "./CompanySetupGuideDrawer";
 import { STEP_ICONS } from "./companySetupIcons";
+import { clearDraft, readDraft, writeDraft } from "./wizardDraftStore";
 import { rememberWizardReturn } from "./wizardReturnStore";
 
-const DRAFT_KEY = "pf-configurar-empresa-borrador-v1";
 const tint = (hex, alpha) => `${hex}${alpha}`;
-
-function readDraft() {
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(DRAFT_KEY) || "null");
-    return stored ? { ...emptyWizardDraft(), ...stored } : null;
-  } catch {
-    return null;
-  }
-}
-function writeDraft(draft) {
-  try { window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* el borrador solo vive en memoria */ }
-}
-function clearDraft() {
-  try { window.localStorage.removeItem(DRAFT_KEY); } catch { /* sin almacenamiento disponible */ }
-}
 
 function Field({ id, label, value, onChange, error, help, placeholder, optional = false, readOnly = false, type = "text" }) {
   return (
@@ -54,7 +40,7 @@ function Block({ icon, title, children }) {
 }
 
 // existingCompanyId: continuar una cuenta ya creada (sin borrador).
-export default function CompanySetupWizard({ companies, onReload, onExit, existingCompanyId = null }) {
+export default function CompanySetupWizard({ companies, onReload, onExit, onAddBranch, existingCompanyId = null }) {
   const [draft, setDraft] = useState(() => {
     if (existingCompanyId) return { ...emptyWizardDraft(), done: { 1: true, 2: true, 3: true }, createdCompanyId: existingCompanyId };
     return emptyWizardDraft();
@@ -122,7 +108,7 @@ export default function CompanySetupWizard({ companies, onReload, onExit, existi
 
   async function saveDraftStep() {
     const found = validateDraftStep(step, draft, existingRuts);
-    setErrors(found);
+    setErrors(found); setCreateError("");
     if (Object.keys(found).length) return;
     const next = { ...draft, done: { ...draft.done, [step]: true } };
     if (step === 1 && !draft.done[1]) {
@@ -134,9 +120,12 @@ export default function CompanySetupWizard({ companies, onReload, onExit, existi
   }
 
   async function createCompany() {
-    const found = { ...validateDraftStep(1, draft, existingRuts), ...validateDraftStep(2, draft), ...validateDraftStep(3, draft) };
-    setErrors(found);
-    if (Object.keys(found).length) { setCreateError("Revisa los pasos marcados: hay datos pendientes."); return; }
+    // Si falta algo, se abre el primer paso con datos pendientes.
+    for (const pending of [1, 2, 3]) {
+      const found = validateDraftStep(pending, draft, existingRuts);
+      setErrors(found);
+      if (Object.keys(found).length) { setView(pending); setCreateError(`Faltan datos en el paso ${pending}. Complétalos para crear la empresa.`); return; }
+    }
     setSaving(true); setCreateError("");
     try {
       const response = await authenticatedFetch("/api/empresas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(buildCompanyCreatePayload(draft)) });
@@ -182,6 +171,12 @@ export default function CompanySetupWizard({ companies, onReload, onExit, existi
     setView(step > 7 ? 7 : step - 1);
   }
 
+  // RUT ya registrado: no se crea otra empresa, se ofrece agregar una sucursal.
+  const typedRut = parseRut(draft.company.rut);
+  const sameRut = !draft.createdCompanyId && typedRut ? companies.find((item) => item.rut === formatRut(typedRut)) || null : null;
+  const origin = draft.createdCompanyId ? null : draft.origin;
+  const missing = origin ? missingAssistedFields(draft) : [];
+
   const meta = step <= 7 ? SETUP_STEPS[step - 1] : null;
   const color = meta ? STEP_COLORS[meta.key] : "#0F766E";
   const doneCount = SETUP_STEPS.filter((item) => stateOf(item.n) === "ok").length;
@@ -203,7 +198,7 @@ export default function CompanySetupWizard({ companies, onReload, onExit, existi
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-500">{draft.createdCompanyId ? `${company?.name || "Empresa creada"} · ${doneCount}/7 completos` : "Borrador guardado en este navegador"}</span>
             {draft.createdCompanyId ? <button type="button" onClick={() => void refresh()} disabled={refreshing} className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />Actualizar estado</button> : null}
-            {!draft.createdCompanyId && draft.done[1] ? <button type="button" onClick={discard} className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-rose-700"><Trash2 className="h-3.5 w-3.5" />Descartar borrador</button> : null}
+            {!draft.createdCompanyId && (draft.done[1] || draft.origin) ? <button type="button" onClick={discard} className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-rose-700"><Trash2 className="h-3.5 w-3.5" />Descartar borrador</button> : null}
             {draft.createdCompanyId && !existingCompanyId ? <button type="button" onClick={startAnother} className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700"><Plus className="h-3.5 w-3.5" />Empezar otra empresa</button> : null}
             <button type="button" onClick={() => exitWizard()} className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700"><LogOut className="h-3.5 w-3.5" />Salir del asistente</button>
           </div>
@@ -261,6 +256,20 @@ export default function CompanySetupWizard({ companies, onReload, onExit, existi
             ) : null}
 
             <div className="grid gap-4 px-6 py-5">
+              {origin && step <= 3 ? (
+                <div role="status" className="rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-950">
+                  <p className="font-bold">Datos traídos del contrato {origin.number}{origin.spaces ? ` · ${origin.spaces} plazas contratadas` : ""}</p>
+                  <p>{missing.length ? <>Falta completar: {missing.map((item) => `${item.label} (paso ${item.step})`).join(", ")}.</> : "No falta ningún dato obligatorio. Revísalos antes de crear la empresa."}</p>
+                  {origin.contractPlan && !draft.company.plan ? <p>Plan escrito en el contrato: «{origin.contractPlan}». Elige el que corresponde.</p> : null}
+                  {origin.parkingFromCompany && step === 2 ? <p>La dirección es la de la empresa: cámbiala si el estacionamiento está en otro lugar.</p> : null}
+                </div>
+              ) : null}
+              {sameRut && step === 1 ? (
+                <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  <p className="min-w-0 flex-1"><b>{sameRut.name}</b> ya está creada con ese RUT. No se puede crear otra empresa, pero sí agregarle un estacionamiento en otra ubicación.</p>
+                  <button type="button" onClick={() => onAddBranch(sameRut)} className="rounded-full bg-[#3150D8] px-4 py-2 text-sm font-bold text-white">Agregar sucursal</button>
+                </div>
+              ) : null}
               {!draft.createdCompanyId && step <= 3 ? <DraftStep step={step} draft={draft} errors={errors} setField={setField} /> : <RealStep step={step} meta={meta} color={color} setup={parkingSetup} company={company} state={stateOf(step)} />}
               {createError ? <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{createError}</p> : null}
             </div>
@@ -303,6 +312,14 @@ function DraftStep({ step, draft, errors, setField }) {
           <Field id="businessName" label="Razón social" value={c.businessName} onChange={(value) => setField("company", "businessName", value)} error={errors.businessName} placeholder="Ej.: Comercial Los Andes SpA" help="Tal como aparece en el SII." />
           <Field id="tradeName" label="Nombre de fantasía" optional value={c.tradeName} onChange={(value) => setField("company", "tradeName", value)} placeholder="Ej.: Los Andes" help="Si lo dejas vacío se usa la razón social." />
           <Field id="businessActivity" label="Giro" value={c.businessActivity} onChange={(value) => setField("company", "businessActivity", value)} error={errors.businessActivity} placeholder="Ej.: Estacionamiento de vehículos" />
+          <label htmlFor="wz-plan" className="block">
+            <span className="mb-1 block text-[12.5px] font-bold text-slate-700">Plan contratado</span>
+            <select id="wz-plan" value={c.plan} onChange={(event) => setField("company", "plan", event.target.value)} className={`w-full rounded-xl border-[1.5px] px-3 py-2.5 text-sm outline-none focus:border-[var(--step)] ${errors.plan ? "border-rose-500 bg-rose-50" : "border-slate-300 bg-white"}`}>
+              <option value="">Elige el plan…</option>
+              {COMPANY_PLAN_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+            {errors.plan ? <span className="mt-1 block text-xs font-semibold text-rose-600">⚠ {errors.plan}</span> : null}
+          </label>
         </div>
       </Block>
       <Block icon="📞" title="Contacto">
@@ -312,10 +329,11 @@ function DraftStep({ step, draft, errors, setField }) {
         </div>
       </Block>
       <Block icon="🏢" title="Dirección de la empresa">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Field id="address" label="Dirección" optional value={c.address} onChange={(value) => setField("company", "address", value)} placeholder="Ej.: Av. Libertad 1850" />
           <Field id="district" label="Comuna" optional value={c.district} onChange={(value) => setField("company", "district", value)} placeholder="Ej.: Viña del Mar" />
           <Field id="city" label="Ciudad" optional value={c.city} onChange={(value) => setField("company", "city", value)} placeholder="Ej.: Viña del Mar" />
+          <Field id="region" label="Región" optional value={c.region} onChange={(value) => setField("company", "region", value)} placeholder="Ej.: Valparaíso" />
         </div>
       </Block>
     </>
