@@ -111,3 +111,9 @@ test("sendCompanyEnrollmentEmail: fallo de envío -- se registra failed, se reto
   const updatedTrace = supabase.traces.find((t) => t.update && t.estado === "failed");
   assert.ok(updatedTrace, "debe registrar el fallo en la traza para permitir reintento");
 });
+
+test("buildCompanyEnrollmentEmailHtml: cada rol recibe su enlace (SOL-2026-12-24-002)", () => {
+  const html = buildCompanyEnrollmentEmailHtml({ company: { businessName: "Parkfacil SpA" }, accounts: ACCOUNTS });
+  assert.match(html, /Administrador — Portal Cliente: <a href="https:\/\/cliente\.parkfacilapp\.cl"/);
+  assert.match(html, /Operadores — POS: <a href="https:\/\/cliente\.parkfacilapp\.cl\/pos\/login"/);
+});

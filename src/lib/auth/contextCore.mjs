@@ -79,6 +79,10 @@ export async function resolveAuthenticatedContext({ user, portal, loadMembership
     role: membership.role,
     companyId: membership.company_id,
     enabledProducts: resolveEnabledProducts(membership.role, membership.company),
+    // Clave temporal del administrador (SOL-2026-12-24-002): debe definir la
+    // suya antes de usar el Portal Cliente. Los operadores no: su clave la
+    // administra la empresa (SOL-2026-11-04-004).
+    mustChangePassword: portal === "client" && Boolean(membership.must_change_password),
     membership: {
       userId: membership.user_id,
       companyId: membership.company_id,

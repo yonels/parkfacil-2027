@@ -7,6 +7,7 @@ import { companyScope, requirePermission, requirePlatformAdmin } from "@/lib/aut
 import { PERMISSIONS, PRODUCTS } from "@/lib/auth/permissions.mjs";
 import { createAccessUsername, buildTechnicalEmail, createTemporaryPassword } from "@/lib/auth/accessCredentialCore.mjs";
 import { isValidContactEmail, normalizeChileanMobile, normalizeWebsiteUrl } from "@/lib/companyContactCore.mjs";
+import { saveOperatorCredential } from "@/lib/operatorCredentialServer";
 import { sendCompanyEnrollmentEmail } from "@/lib/companyEnrollmentEmailCore.mjs";
 
 export async function GET(request) {
@@ -248,6 +249,8 @@ export async function POST(request) {
         status: "active",
         pos_only: account.role === "operator",
         must_change_password: true,
+        // Destino de «Recuperar contraseña» (SOL-2026-12-24-002).
+        recovery_email: contactEmail,
       });
       if (member.error) throw member.error;
       const parkingAccess = await db.from("company_member_parkings").insert({
@@ -259,7 +262,11 @@ export async function POST(request) {
 
       // La clave en texto plano solo vive en esta variable local, dentro de
       // esta misma solicitud -- se usa una vez (correo de enrolamiento, más
-      // abajo) y nunca se persiste ni se devuelve en la respuesta HTTP.
+      // abajo) y nunca se devuelve en la respuesta HTTP. La de los operadores
+      // se guarda cifrada en el reporte de claves (SOL-2026-11-04-004).
+      if (account.role === "operator") {
+        await saveOperatorCredential(db, { userId: created.id, companyId, password, actorId: authorization.context.userId });
+      }
       provisionedAccounts.push({ role: account.role, label: account.label, fullName: account.fullName, username, password });
     }
 

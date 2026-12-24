@@ -6,7 +6,11 @@ import { logDeniedAccess } from "@/lib/auth/accessDeniedLogger";
 
 export async function authorizeApiRequest(request) {
   try {
-    return { context: await getAuthenticatedContext(request), response: null };
+    const context = await getAuthenticatedContext(request);
+    if (context.mustChangePassword) {
+      throw new AuthorizationError("PASSWORD_CHANGE_REQUIRED", 403, "Debes definir tu clave personal antes de continuar.", context);
+    }
+    return { context, response: null };
   } catch (error) {
     return { context: null, response: authorizationErrorResponse(request, error) };
   }
