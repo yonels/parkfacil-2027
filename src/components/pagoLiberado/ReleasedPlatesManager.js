@@ -72,6 +72,10 @@ function Field({ label, required = false, className = "", children, hint }) {
   );
 }
 
+function activationTime(value) {
+  return value ? new Date(value).toLocaleString("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+}
+
 export default function ReleasedPlatesManager({ onForbidden }) {
   const [state, setState] = useState({ loading: true, error: "", parkings: [], authorizations: [], storageReady: true, readOnly: false, companies: null, companyId: null });
   const [selectedCompany, setSelectedCompany] = useState("");
@@ -291,8 +295,8 @@ export default function ReleasedPlatesManager({ onForbidden }) {
     <div className="space-y-6">
       {readOnly ? (
         <section className="rounded-3xl border border-blue-200 bg-[#F5F9FF] p-6 shadow-sm">
-          <p className="text-xs font-bold uppercase tracking-wider text-[#3150D8]">Modo supervisión · solo lectura</p>
-          <p className="mt-1 text-sm text-slate-600">Pago liberado lo gestiona el administrador de cada empresa. ParkFacil Root solo consulta: no crea, edita, activa ni importa.</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-[#3150D8]">Modo supervisión</p>
+          <p className="mt-1 text-sm text-slate-600">Puedes activar o desactivar el módulo en cada estacionamiento. Las patentes las gestiona el administrador de la empresa: Root no crea, edita, importa ni regulariza.</p>
           <label className="mt-4 block max-w-md text-sm font-semibold text-slate-600">Empresa
             <select className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-[#041E42]" value={state.companyId || ""} onChange={(e) => { setState((s) => ({ ...s, loading: true })); setSelectedCompany(e.target.value); }}>
               {(state.companies || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -302,7 +306,7 @@ export default function ReleasedPlatesManager({ onForbidden }) {
       ) : null}
       <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
         <h2 className="text-lg font-bold text-[#041E42]">Activación del módulo</h2>
-        <p className="mt-1 text-sm text-slate-600">{readOnly ? "Estado del módulo en cada estacionamiento de la empresa (lo activa su administrador)." : "Lo activas tú en cada estacionamiento; no requiere gestión de ParkFacil y no tiene costo. Las patentes liberadas rigen en todos los estacionamientos activados."}</p>
+        <p className="mt-1 text-sm text-slate-600">{readOnly ? "Lo pueden activar o desactivar ParkFacil Root y el administrador de la empresa. Queda registrado quién hizo el último cambio." : "Lo activas tú en cada estacionamiento; no requiere gestión de ParkFacil y no tiene costo. Las patentes liberadas rigen en todos los estacionamientos activados."}</p>
         {state.parkings.length === 0 ? <p className="mt-4 text-sm text-slate-500">{readOnly ? "La empresa no tiene estacionamientos Off Street activos." : "Tu empresa no tiene estacionamientos Off Street activos."}</p> : (
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {state.parkings.map((parking) => (
@@ -310,11 +314,12 @@ export default function ReleasedPlatesManager({ onForbidden }) {
                 <div>
                   <p className="font-semibold text-[#041E42]">{parking.name}</p>
                   <p className="text-xs font-semibold text-slate-500">{parking.code} · {parking.enabled ? "Activado" : "Desactivado"}</p>
+                  {readOnly && parking.updatedByEmail ? <p className="mt-0.5 text-xs text-slate-500">Último cambio: {parking.updatedByEmail} · {activationTime(parking.updatedAt)}</p> : null}
                 </div>
-                {readOnly ? <span className={`rounded-full px-3 py-1 text-xs font-bold ${parking.enabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{parking.enabled ? "Activado" : "Desactivado"}</span> : <button type="button" role="switch" aria-checked={parking.enabled} aria-label={`Pago liberado en ${parking.name}`} onClick={() => void toggleParking(parking)}
+                <button type="button" role="switch" aria-checked={parking.enabled} aria-label={`Pago liberado en ${parking.name}`} onClick={() => void toggleParking(parking)}
                   className={`relative h-7 w-12 flex-none rounded-full transition ${parking.enabled ? "bg-emerald-600" : "bg-slate-300"}`}>
                   <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition ${parking.enabled ? "left-[22px]" : "left-0.5"}`} />
-                </button>}
+                </button>
               </div>
             ))}
           </div>

@@ -4,7 +4,8 @@ import { authorizeReleasedPlates, authorizeReleasedPlatesRead, fail, listCompany
 
 // Pago liberado gestionado por el cliente (SOL-2026-10-28-003).
 // GET: estacionamientos de la empresa con su activación y patentes liberadas.
-//      Root: supervisión de solo lectura de la empresa elegida (?companyId=).
+//      Root: supervisión de la empresa elegida (?companyId=); solo puede
+//      activar o desactivar el módulo (patentes/estacionamientos).
 // POST: nueva patente liberada. Solo el administrador de la empresa.
 
 export const dynamic = "force-dynamic";
