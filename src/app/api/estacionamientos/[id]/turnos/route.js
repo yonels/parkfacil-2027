@@ -9,6 +9,15 @@ import { AuthorizationError } from "@/lib/auth/contextCore.mjs";
 import { ensureOffStreetAssignment } from "@/lib/pos/offStreetAssignment";
 import { isParkingActive, PARKING_NOT_ACTIVE } from "@/lib/parkingActiveGuard.mjs";
 
+// Turnos abiertos en los estacionamientos de la misma empresa: el formulario no deja elegir a
+// esos operadores para abrir otro turno (SOL-2026-12-24-002).
+async function companyOpenShifts(db, parking) {
+  if (!parking.companyId) return [];
+  const result = await db.from("operator_shifts").select("id,operator_id,parking_id,shift_date,parkings!inner(name,company_id)").eq("parkings.company_id", parking.companyId).in("status", ["OPEN", "CLOSING"]);
+  if (result.error) throw result.error;
+  return (result.data || []).map((shift) => ({ id: shift.id, operatorId: shift.operator_id, parkingId: shift.parking_id, parkingName: shift.parkings.name, date: shift.shift_date }));
+}
+
 export async function GET(request, { params }) {
   let authorization;
   try {
@@ -20,7 +29,11 @@ export async function GET(request, { params }) {
     if (authorization.context.role === ROLES.OPERATOR) query = query.eq("operator_id", authorization.context.userId);
     const result = await query;
     if (result.error) throw result.error;
-    return NextResponse.json({ data: await loadShiftPresentations(authorization.db, parking, result.data || []) });
+    const [data, openShifts] = await Promise.all([
+      loadShiftPresentations(authorization.db, parking, result.data || []),
+      authorization.context.role === ROLES.OPERATOR ? [] : companyOpenShifts(authorization.db, parking),
+    ]);
+    return NextResponse.json({ data, openShifts });
   } catch (error) {
     const denied = operationAuthorizationError(request, authorization?.context, error);
     return denied || operationalError(error, undefined, request, authorization?.context);

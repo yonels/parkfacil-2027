@@ -79,3 +79,28 @@ export function shiftOperatorOptions(users, parking, keepIds = []) {
 export function shiftSupervisorOptions(users, parking, keepIds = []) {
   return withKept(shiftPeopleBase(users, parking).filter((user) => user.perfilPrincipal === "company_admin" || isAssignedOperator(user, parking)), users, keepIds.filter(Boolean));
 }
+
+// Operadores con un turno abierto en cualquier estacionamiento de la empresa (SOL-2026-12-24-002).
+// `openShifts` viene del servidor; los del estacionamiento en pantalla se toman de `shifts`, que
+// sigue lo que se crea o edita ahí. El turno que se edita no cuenta contra su propio operador.
+export function busyShiftOperators({ openShifts = [], shifts = [], parking, editingShiftId = "" }) {
+  const here = shifts.filter((shift) => ["OPEN", "CLOSING"].includes(shift.status))
+    .map((shift) => ({ id: shift.id, operatorId: shift.operator_id, parkingId: parking?.id, parkingName: parking?.name, date: shift.shift_date }));
+  const elsewhere = openShifts.filter((shift) => shift.parkingId !== parking?.id);
+  return new Map([...elsewhere, ...here].filter((shift) => shift.id !== editingShiftId).map((shift) => [shift.operatorId, shift]));
+}
+
+export function busyShiftReason(shift) {
+  const [, month, day] = String(shift?.date || "").split("-");
+  return `turno abierto en ${shift?.parkingName || "otro estacionamiento"}${month && day ? ` desde el ${day}-${month}` : ""}`;
+}
+
+// Disponibles primero. Con turno abierto: no se puede elegir para abrir otro, sí para programar.
+export function shiftOperatorChoices(operators, busy, status) {
+  return operators
+    .map((user) => {
+      const shift = busy.get(user.id);
+      return { id: user.id, label: shift ? `${user.nombreCompleto} · ${busyShiftReason(shift)}` : user.nombreCompleto, busy: Boolean(shift), disabled: Boolean(shift) && status === "OPEN" };
+    })
+    .sort((a, b) => Number(a.busy) - Number(b.busy));
+}
