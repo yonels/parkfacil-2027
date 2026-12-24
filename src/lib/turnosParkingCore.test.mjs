@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { offStreetShiftParkings, pickShiftParking, shiftEditStatusOptions, shiftEditViolation, shiftOperatorOptions, shiftStatusOptionsForParking, shiftSupervisorOptions } from "./turnosParkingCore.mjs";
+import { busyShiftOperators, busyShiftReason, offStreetShiftParkings, pickShiftParking, shiftEditStatusOptions, shiftEditViolation, shiftOperatorChoices, shiftOperatorOptions, shiftStatusOptionsForParking, shiftSupervisorOptions } from "./turnosParkingCore.mjs";
 
 // Caso real ParkFacil Operaciones (2026-10-29): AAA es On Street y salía primero.
 const parkings = [
@@ -93,4 +93,18 @@ test("al editar se conserva el valor ya guardado aunque no cumpla el filtro", ()
 
 test("sin lista de usuarios no falla", () => {
   assert.deepEqual(shiftOperatorOptions(undefined, ramis), []);
+});
+
+test("operador con turno abierto: último, con motivo, y solo bloqueado para abrir otro (SOL-2026-12-24-002)", () => {
+  const parking = { id: "p2", name: "Parking Sur" };
+  const operators = [{ id: "ana", nombreCompleto: "Ana" }, { id: "beto", nombreCompleto: "Beto" }, { id: "caro", nombreCompleto: "Caro" }];
+  const openShifts = [{ id: "s1", operatorId: "ana", parkingId: "p1", parkingName: "Parking Centro", date: "2026-11-04" }, { id: "viejo", operatorId: "caro", parkingId: "p2", parkingName: "Parking Sur", date: "2026-12-01" }];
+  const shifts = [{ id: "s2", operator_id: "beto", status: "OPEN", shift_date: "2026-12-24" }, { id: "viejo", operator_id: "caro", status: "CLOSED", shift_date: "2026-12-01" }];
+  const busy = busyShiftOperators({ openShifts, shifts, parking });
+  const open = shiftOperatorChoices(operators, busy, "OPEN");
+  assert.deepEqual(open.map((item) => [item.id, item.disabled]), [["caro", false], ["ana", true], ["beto", true]]);
+  assert.equal(open[1].label, "Ana · turno abierto en Parking Centro desde el 04-11");
+  assert.ok(shiftOperatorChoices(operators, busy, "PROGRAMMED").every((item) => !item.disabled));
+  assert.equal(busyShiftOperators({ openShifts, shifts, parking, editingShiftId: "s2" }).has("beto"), false);
+  assert.equal(busyShiftReason({}), "turno abierto en otro estacionamiento");
 });
