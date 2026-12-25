@@ -11,6 +11,7 @@ const read = p => readFileSync(new URL(p, import.meta.url), "utf8");
 // en este módulo data: se reemplaza por un stub sin salidas sin pago.
 const serviceSource = read("./posOperatorShiftService.js").replace('import "server-only";', "")
   .replace('import { listPendingUnpaidStaysForShift } from "./parkingDebtsRepository.js";', "const listPendingUnpaidStaysForShift = async () => [];")
+  .replace('"./storeDiscounts/storeDiscountTotals.mjs"', JSON.stringify(new URL("./storeDiscounts/storeDiscountTotals.mjs", import.meta.url).href))
   .replace('"./posOperatorShiftCore.mjs"', JSON.stringify(new URL("./posOperatorShiftCore.mjs", import.meta.url).href));
 const { loadOperatorShiftPreview } = await import(`data:text/javascript;base64,${Buffer.from(serviceSource).toString("base64")}`);
 const shift = { id:"s1", parkingId:"p1", operatorId:"u1" };

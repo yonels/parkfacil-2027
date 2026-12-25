@@ -52,7 +52,7 @@ export function monthDateRange(month, now = new Date()) {
 // Fila real de transacción (parking_stays PAID) -> forma de UI. `shiftLabel`
 // llega ya resuelto por el llamador (batch por página, ver
 // offStreetRevenueService.js) para no hacer una consulta por fila.
-export function toRevenueTransactionRow(stay, { timeZone = OPERATIONAL_TIME_ZONE, parkingName = "", companyName = "", shiftLabel = "" } = {}) {
+export function toRevenueTransactionRow(stay, { timeZone = OPERATIONAL_TIME_ZONE, parkingName = "", companyName = "", shiftLabel = "", storeDiscount = null } = {}) {
   const exitParts = toOperationalDateTimeParts(stay?.exit_at, timeZone);
   return {
     id: stay?.id || null,
@@ -69,6 +69,8 @@ export function toRevenueTransactionRow(stay, { timeZone = OPERATIONAL_TIME_ZONE
     amount: Number(stay?.total_amount) || 0,
     // Cupón (SOL-2026-10-19-002): código y descuento aplicado al pago.
     couponCode: stay?.coupon_code || "",
+    // Locatario (SOL-2026-11-12-001): el descuento es de un cupón o de un locatario, nunca de ambos.
+    storeDiscount: storeDiscount ? `${storeDiscount.name} (${storeDiscount.percent} %)` : "",
     discountAmount: Number(stay?.discount_amount) || 0,
     paymentCode: stay?.payment_code || "-",
     status: stay?.status || null,
@@ -179,6 +181,9 @@ export function toRevenueClosureRow(row) {
     // Cupones del turno (SOL-2026-10-19-002): calculados desde las estadías del turno.
     couponCount: Number(row?.coupon_count) || 0,
     couponDiscountAmount: Number(row?.coupon_discount_amount) || 0,
+    // Descuentos por locatario del turno (SOL-2026-11-12-001): misma fuente.
+    storeDiscountCount: Number(row?.store_discount_count) || 0,
+    storeDiscountAmount: Number(row?.store_discount_amount) || 0,
     status: row?.closure_status || "CONFIRMED",
     confirmedBy: row?.confirmed_by || null,
     confirmedAt: row?.confirmed_at || null,

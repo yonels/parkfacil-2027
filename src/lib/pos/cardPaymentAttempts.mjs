@@ -14,6 +14,8 @@
 //   idempotencyKey  clave de idempotencia de ParkFacil (la genera el POS).
 //   reference       sequenceNumber que informa TUU; no se asume único globalmente.
 
+import { storeDiscountStayColumns } from "../storeDiscounts/storeDiscountCharge.mjs";
+
 export const CARD_ATTEMPT_STATUS = Object.freeze({
   RESERVED: "RESERVED",
   SENT_TO_TUU: "SENT_TO_TUU",
@@ -311,6 +313,7 @@ export function paymentFromChargeSnapshot(snapshot, { paymentCode, tuu = null } 
     tax_amount: number(snapshot.taxAmount),
     total_amount: number(snapshot.totalAmount),
     payment_code: paymentCode || null,
+    ...storeDiscountStayColumns(snapshot),
   };
   if (["CREDIT", "DEBIT"].includes(tuu?.cardType)) payment.payment_card_type = tuu.cardType;
   if (/^\d{4}$/.test(String(tuu?.last4 || ""))) payment.card_last4 = String(tuu.last4);

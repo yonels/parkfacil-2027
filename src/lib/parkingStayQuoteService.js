@@ -10,6 +10,7 @@ import { signWebpayQuoteEvidence } from "./webpayQuoteEvidence.mjs";
 import { quoteUncoveredIntervals } from "./releasedPayment/releasedChargeCore.mjs";
 import { releasedStayCoverage } from "./releasedPayment/releasedStayCore.mjs";
 import { parseCouponInput } from "./cupones/couponInput.mjs";
+import { loadStoreDiscount, storeDiscountAmount, storeDiscountFromSnapshot, storeDiscountSnapshotFields } from "./storeDiscounts/storeDiscountCharge.mjs";
 
 const POS_QUOTE_TTL_SECONDS = 120;
 const POS_QUOTE_TTL_MS = POS_QUOTE_TTL_SECONDS * 1000;
@@ -48,7 +49,15 @@ export function snapshotHasChargeBreakdown(snapshot) {
 // inserción; al guardarse en jsonb (pos_card_payment_attempts.charge_snapshot) las
 // claves se reordenan y la firma dejaba de verificar. V2 se sigue verificando
 // tal como llega (cálculos emitidos antes de este cambio).
+// Locatario (SOL-2026-11-12-001): se firma al final y solo si viene. Agregarlo,
+// quitarlo o cambiar su % invalida la firma; los demás cálculos se firman igual que antes.
 function canonicalizePosQuoteSnapshot(snapshot) {
+  const base = canonicalizePosQuoteSnapshotBase(snapshot);
+  const store = storeDiscountFromSnapshot(snapshot);
+  return store ? `${base}|STORE_DISCOUNT|${String(store.id).toLowerCase()}|${textHex(store.name)}|${textHex(store.category)}|${store.percent}` : base;
+}
+
+function canonicalizePosQuoteSnapshotBase(snapshot) {
   const v1 = canonicalizePosQuoteSnapshotV1(snapshot);
   if (snapshot.version === "POS_STAY_QUOTE_V3") return `POS_STAY_QUOTE_V3|${v1}|${textHex(stableJsonStringify(snapshot.chargeBreakdown ?? null))}`;
   if (snapshot.version !== "POS_STAY_QUOTE_V2") return v1;
@@ -123,6 +132,7 @@ export function buildPosQuoteSnapshot({ stay, quote, calculatedAt = new Date() }
     couponCode: quote?.coupon?.code || null,
     couponBenefitType: quote?.coupon?.benefitType || null,
     couponBenefitValue: Number.isFinite(Number(quote?.coupon?.value)) ? Number(quote.coupon.value) : null,
+    ...storeDiscountSnapshotFields(quote?.storeDiscount),
     ...(chargeBreakdown ? { chargeBreakdown } : {}),
   };
 
@@ -184,6 +194,9 @@ export async function quoteParkingStay(db, stay, options = {}) {
   if (!parking) throw new Error("PARKING_NOT_FOUND");
 
   const coupon = await getCoupon(db, couponToken, parking.company_id);
+  // Un solo descuento por salida: cupón o locatario.
+  if (coupon && options.storeId) throw new Error("DISCOUNT_NOT_COMBINABLE");
+  const storeDiscount = await loadStoreDiscount(db, options.storeId, stay.parking_id, now);
   const effectiveRate = coupon?.benefit_type === "FREE_MINUTES"
     ? { ...rate, freePeriodSeconds: Number(rate.freePeriodSeconds || 0) + Number(coupon.benefit_value) * 60 }
     : rate;
@@ -209,6 +222,8 @@ export async function quoteParkingStay(db, stay, options = {}) {
     discount = Math.min(subtotal, Number(coupon.benefit_value));
   }
 
+  if (storeDiscount) discount = storeDiscountAmount(subtotal, storeDiscount.percent);
+
   const amounts = splitChileTaxFromTotal(Math.max(0, subtotal - discount));
 
   return {
@@ -230,6 +245,7 @@ export async function quoteParkingStay(db, stay, options = {}) {
         value: Number(coupon.benefit_value),
       }
       : null,
+    storeDiscount,
   };
 }
 
@@ -394,10 +410,10 @@ export async function quoteParkingStayById(db, stayId, options = {}) {
     publicQuote.snapshot = buildPosQuoteSnapshot({ stay, quote, calculatedAt });
   }
 
-  // Cotización Webpay (Pague Aquí): nunca con cupón. El cupón solo existe en el cálculo
+  // Cotización Webpay (Pague Aquí): nunca con cupón ni locatario. El cupón solo existe en el cálculo
   // del POS (SOL-2026-10-19-002), que no usa quoteId, y un descuento que cubre todo
   // dejaba el total en $0, que create_webpay_stay_quote rechaza (INVALID_QUOTE_BREAKDOWN).
-  if (publicQuote.payable && !quote.coupon && process.env.WEBPAY_QUOTE_HMAC_SECRET) {
+  if (publicQuote.payable && !quote.coupon && !quote.storeDiscount && process.env.WEBPAY_QUOTE_HMAC_SECRET) {
     const evidence = signWebpayQuoteEvidence({
       stayId: stay.id,
       stayUpdatedAt: stay.updated_at,

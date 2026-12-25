@@ -30,7 +30,7 @@ export async function GET(request, { params }) {
     if (context.parking.type === "OFF_STREET") {
       try {
         const preview = await loadOperatorShiftPreview(authorization.db, context.shift);
-        summary = { collectedAmount: preview.grossAmount, paidVehicles: preview.confirmedPaymentsCount, pendingVehicles: preview.pendingVehiclesCount, cancelledVehicles: preview.cancelledPaymentsCount };
+        summary = { collectedAmount: preview.grossAmount, paidVehicles: preview.confirmedPaymentsCount, pendingVehicles: preview.pendingVehiclesCount, cancelledVehicles: preview.cancelledPaymentsCount, storeDiscounts: preview.storeDiscounts || null };
       } catch (error) {
         console.error("[shift:preview]", { code: error?.code || "UNKNOWN", message: error?.message });
         summaryError = { code: "OPERATIONAL_DATA_SOURCE_UNAVAILABLE", message: "No fue posible consultar la fuente operacional persistente. Reintenta antes de cerrar el turno." };

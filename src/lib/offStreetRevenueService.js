@@ -21,6 +21,7 @@ import {
 } from "./offStreetRevenueCore.mjs";
 import { readCardTypedQuery, matchesRevenueMethod } from "./paymentCardType.mjs";
 import { AuthorizationError } from "./auth/contextCore.mjs";
+import { storeDiscountsByStay, storeDiscountTotalsByShift } from "./storeDiscounts/storeDiscountTotals.mjs";
 import { couponTotalsByShift } from "./cupones/couponReportsCore.mjs";
 
 const stayFields = "id,code,license_plate,parking_id,status,exit_at,exit_operator_id,exit_operator_name,payment_method,payment_code,total_amount,released_payment_authorization_id,released_plate_authorization_id,payment_shift_id,coupon_id,coupon_code,discount_amount";
@@ -183,7 +184,9 @@ export async function searchRevenueTransactions(db, scopedParkings, options = {}
     shiftLabelById = new Map((shifts || []).map((shift) => [shift.id, shift.shift_date ? `Turno ${shift.shift_date}` : ""]));
   }
 
+  const storeDiscountByStay = await storeDiscountsByStay(db, pageRows);
   const rows = pageRows.map((stay) => toRevenueTransactionRow(stay, {
+    storeDiscount: storeDiscountByStay.get(stay.id) || null,
     parkingName: nameById.get(stay.parking_id) || "",
     companyName: companyNameById.get(stay.parking_id) || "",
     // FK real (payment_shift_id), nunca heurística por fecha+operador (§9).
@@ -299,9 +302,11 @@ export async function searchRevenueClosures(db, scopedParkings, options = {}) {
     if (error) throw error;
     for (const [shiftId, totals] of couponTotalsByShift(data || [])) couponTotals.set(shiftId, totals);
   }
+  const storeTotals = await storeDiscountTotalsByShift(db, shiftIds);
   const rows = pageRows.map((row) => {
     const totals = couponTotals.get(row.shift_id);
-    return toRevenueClosureRow({ ...row, coupon_count: totals?.couponCount || 0, coupon_discount_amount: totals?.couponDiscountAmount || 0 });
+    const stores = storeTotals.get(row.shift_id);
+    return toRevenueClosureRow({ ...row, coupon_count: totals?.couponCount || 0, coupon_discount_amount: totals?.couponDiscountAmount || 0, store_discount_count: stores?.count || 0, store_discount_amount: stores?.discountAmount || 0 });
   });
 
   return { rows, total: exactRows.length, page: safePage, pageSize: all ? rows.length : safeSize };

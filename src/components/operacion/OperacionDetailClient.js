@@ -209,6 +209,7 @@ export default function OperacionDetailClient({ id }) {
               <Field label="Tarifa" value={detail.billing.rateName || "—"} />
               <Field label="Subtotal" value={money(detail.billing.subtotalAmount)} />
               {detail.coupon ? <Field label="Beneficio (cupón)" value={detail.coupon.code} /> : null}
+              {detail.storeDiscount ? <Field label="Descuento por locatario" value={`${detail.storeDiscount.name} · ${detail.storeDiscount.percent} %`} /> : null}
               {detail.billing.discountAmount > 0 ? <Field label="Descuento" value={money(-detail.billing.discountAmount)} /> : null}
               <Field label="Neto" value={money(detail.billing.netAmount)} />
               <Field label="IVA" value={money(detail.billing.taxAmount)} />

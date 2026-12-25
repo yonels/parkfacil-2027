@@ -1,3 +1,4 @@
+import { storeDiscountsByStay } from "./storeDiscounts/storeDiscountTotals.mjs";
 import { readCardTypedQuery } from "./paymentCardType.mjs";
 import { loadOpenReleasedSnapshots, quoteParkingStay, quoteParkingStayById, quoteReleasedParkingStay } from "./parkingStayQuoteService.js";
 import { filterPaidStaysForOperationalDay, summarizeDailyPayments, toDailyPaymentRow } from "./pos/paymentsDayCore.mjs";
@@ -119,7 +120,7 @@ export async function quoteOpenPosStay(db, parkingId, stayId, options = {}) {
   if (error) throw error;
   if (!stay) return { parking, serverNow: toIsoTimestamp(now), stay: null, quote: null };
 
-  const quoted = await (options.quoteFn ? options.quoteFn(db, stay, { now }) : quoteParkingStayById(db, stayId, { now, includePosSnapshot: true, ...(options.couponToken ? { couponToken: options.couponToken } : {}) }));
+  const quoted = await (options.quoteFn ? options.quoteFn(db, stay, { now }) : quoteParkingStayById(db, stayId, { now, includePosSnapshot: true, ...(options.couponToken ? { couponToken: options.couponToken } : {}), ...(options.storeId ? { storeId: options.storeId } : {}) }));
   const quote = quoted?.quote || quoted || null;
   return {
     parking,
@@ -350,5 +351,6 @@ export async function getOperationStayById(db, scopedParkings, stayId) {
     parking,
     entryShift: stay.entry_shift_id ? shiftsById.get(stay.entry_shift_id) || null : null,
     paymentShift: stay.payment_shift_id ? shiftsById.get(stay.payment_shift_id) || null : null,
+    storeDiscount: (await storeDiscountsByStay(db, [stay])).get(stay.id) || null,
   });
 }

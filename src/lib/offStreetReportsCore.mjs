@@ -10,7 +10,7 @@ import { OPERATIONAL_TIME_ZONE, toOperationalDateTimeParts } from "./dataEntry.m
 import { computeOccupancy } from "./offStreetDashboardCore.mjs";
 
 // "streets": ubicación en calle (zona, calle, tramo, operador), SOL-2026-10-23-001.
-export const REPORT_TABS = Object.freeze(["movements", "parked", "shifts", "occupancy", "coupons", "streets"]);
+export const REPORT_TABS = Object.freeze(["movements", "parked", "shifts", "occupancy", "coupons", "streets", "storeDiscounts"]);
 // Mismos estados reales que ya usa /api/estacionamientos/[id]/turnos y el
 // Dashboard (Fase 3) para "turno actualmente abierto" -- nunca una
 // definición nueva.
