@@ -1,4 +1,4 @@
-import { Camera, LayoutGrid, BarChart3, ParkingSquare, ShieldCheck, KeyRound, Wallet, WalletCards, BadgeDollarSign, Layers, Users, Handshake, RadioTower, Monitor, FileChartColumnIncreasing, Settings2, Plug2, BookOpen, Calculator, SlidersHorizontal, ScanLine, TicketPercent, Clock3, ReceiptText, MapPinned, UserCircle, Hash, BadgeCheck, MessageSquareText, Compass } from "lucide-react";
+import { Camera, LayoutGrid, BarChart3, ParkingSquare, ShieldCheck, KeyRound, Wallet, WalletCards, BadgeDollarSign, Layers, Users, Handshake, RadioTower, Monitor, FileChartColumnIncreasing, Settings2, Plug2, BookOpen, Calculator, SlidersHorizontal, ScanLine, TicketPercent, Clock3, ReceiptText, MapPinned, UserCircle, Hash, BadgeCheck, MessageSquareText, Compass, Store } from "lucide-react";
 import { flattenReports, subTree } from "../lib/reports/engine/registry.mjs";
 
 const RELEASED_PLATE_REPORTS = flattenReports(subTree(["off-patentes"]));
@@ -65,7 +65,7 @@ export const navigationItems = [
     // primer ítem del árbol, mismo lugar que ocupa "Dashboard" en On Street
     // (/on-street-qr). No reemplaza /modelo-dashboard (Dashboard General de
     // Plataforma, fuera de este alcance) ni mezcla datos On Street.
-    activePrefix: ["/dashboard-off-street", "/reportes-off-street", "/estacionamientos", "/fotografia-patente", "/operacion", "/turnos", "/control-accesos", "/recaudacion", "/deudas", "/pagos-tarjeta", "/abonados", "/tarifas", "/administracion-tarifas", "/simulador-tarifas", "/dispositivos", "/monitoreo", "/pago-liberado", "/cupones"],
+    activePrefix: ["/dashboard-off-street", "/reportes-off-street", "/estacionamientos", "/fotografia-patente", "/operacion", "/turnos", "/control-accesos", "/recaudacion", "/deudas", "/pagos-tarjeta", "/abonados", "/tarifas", "/administracion-tarifas", "/simulador-tarifas", "/dispositivos", "/monitoreo", "/descuentos-locatario", "/pago-liberado", "/cupones"],
     children: [
       { href: "/dashboard-off-street", label: "Dashboard", icon: BarChart3 },
       {
@@ -116,6 +116,8 @@ export const navigationItems = [
       // Pago liberado (módulo contratado): gestión del administrador y
       // supervisión Root. Oculto al operador (COMPANY_ADMIN_PREFIXES).
       { href: "/pago-liberado", label: "Pago liberado", icon: BadgeCheck },
+      // % de descuento por tienda o restaurante (SOL-2026-11-12-001): administrador y Root.
+      { href: "/descuentos-locatario", label: "Descuentos por locatario", icon: Store },
       // Cupones de descuento (SOL-2026-10-19-001): se canjean en el cobro Off
       // Street, por eso viven en este árbol (antes en Administración). Solo
       // administrador y con Off Street contratado (COMPANY_ADMIN_PREFIXES y

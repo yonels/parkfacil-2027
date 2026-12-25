@@ -15,6 +15,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feature/descuentos-locatario": false,
       "feature/pago-liberado-root-activa": false,
       "feature/recaudacion-total-mes": false,
       "feature/pago-liberado-e3": false,

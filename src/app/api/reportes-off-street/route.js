@@ -8,6 +8,9 @@ import { toOccupancyReportRow, validateReportsFilters } from "@/lib/offStreetRep
 import { listParkings } from "@/lib/estacionamientosRepository";
 import { searchCouponRedemptions } from "@/lib/cupones/couponReportsService";
 import { COUPONS_DISABLED_ERROR, couponsEnabled } from "@/lib/cupones/couponsAvailability.mjs";
+import { storeDiscountReport } from "@/lib/storeDiscounts/storeDiscountReports.mjs";
+import { STORE_REPORT_VIEWS } from "@/lib/storeDiscounts/storeDiscountReportsCore.mjs";
+import { storeDiscountColumnsMissing } from "@/lib/storeDiscounts/storeDiscountTotals.mjs";
 import { validateStreetReportFilters } from "@/lib/offStreet/streetReportsCore.mjs";
 import { streetMovementsReport, streetOccupancyReport, streetSummaryReport } from "@/lib/offStreet/streetReportsService";
 
@@ -51,6 +54,8 @@ export async function GET(request) {
       const streetValidation = validateStreetReportFilters({ view: streetView, groupBy });
       if (!streetValidation.ok) return fail(streetValidation.message, 400, { code: "INVALID_FILTERS" });
     }
+    const storeView = url.searchParams.get("view") || "detail";
+    if (type === "storeDiscounts" && !STORE_REPORT_VIEWS.some((item) => item.id === storeView)) return fail("Vista del reporte inválida.", 400, { code: "INVALID_FILTERS" });
     if (all && !["occupancy", "parked"].includes(type) && !(type === "streets" && streetView === "occupancy") && !(type === "shifts" && ["OPEN", "CLOSING"].includes(status)) && !dateFrom && !dateTo) {
       return fail("Selecciona un rango de fechas antes de exportar todo el resultado.", 400, { code: "EXPORT_REQUIRES_DATE_RANGE" });
     }
@@ -79,6 +84,17 @@ export async function GET(request) {
         page: page ? Number(page) : undefined, pageSize: pageSize ? Number(pageSize) : undefined,
       });
       return NextResponse.json({ data: { rows: result.rows, total: result.total, page: result.page, pageSize: result.pageSize, resumen: result.summary, actor } });
+    }
+
+    // Descuentos por locatario (SOL-2026-11-12-001): detalle y resúmenes por locatario y operador.
+    if (type === "storeDiscounts") {
+      try {
+        const rows = await storeDiscountReport(authorization.db, scopedParkings, { view: storeView, dateFrom, dateTo, parkingId, companyId, operatorId });
+        return NextResponse.json({ data: { rows, total: rows.length, actor } });
+      } catch (error) {
+        if (!storeDiscountColumnsMissing(error)) throw error;
+        return fail("Descuentos por locatario aún no está habilitado en la base (migración pendiente).", 503, { code: "STORE_DISCOUNT_STORAGE_PENDING" });
+      }
     }
 
     if (type === "shifts") {

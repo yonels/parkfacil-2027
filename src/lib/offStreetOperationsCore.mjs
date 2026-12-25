@@ -133,7 +133,7 @@ export function computeOperationsSummary({ openCount = 0, entriesToday = [], exi
 // turnos ya resueltos (o null si la estadía no tiene entry_shift_id/
 // payment_shift_id) a la forma que consume la UI. Solo expone campos que
 // realmente existen en la fila -- nunca se inventa un valor.
-export function toOperationDetail(stay, { parking = null, entryShift = null, paymentShift = null, timeZone = OPERATIONAL_TIME_ZONE } = {}) {
+export function toOperationDetail(stay, { parking = null, entryShift = null, paymentShift = null, storeDiscount = null, timeZone = OPERATIONAL_TIME_ZONE } = {}) {
   const entryParts = toOperationalDateTimeParts(stay?.entry_at, timeZone);
   const exitParts = stay?.exit_at ? toOperationalDateTimeParts(stay.exit_at, timeZone) : null;
 
@@ -174,6 +174,7 @@ export function toOperationDetail(stay, { parking = null, entryShift = null, pay
       paymentCode: stay?.payment_code || null,
     },
     coupon: stay?.coupon_code ? { code: stay.coupon_code } : null,
+    storeDiscount,
   };
 }
 

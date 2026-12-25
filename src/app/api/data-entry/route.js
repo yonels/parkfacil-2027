@@ -6,6 +6,7 @@ import { COUPONS_DISABLED_ERROR, couponsEnabled } from "@/lib/cupones/couponsAva
 import { couponsActiveForParking } from "@/lib/cupones/couponModuleServer";
 import { COUPON_MODULE_INACTIVE_ERROR } from "@/lib/cupones/couponModuleCore.mjs";
 import { couponAvailableForCharge } from "@/lib/cupones/couponInput.mjs";
+import { storeDiscountFromSnapshot, storeDiscountStayColumns } from "@/lib/storeDiscounts/storeDiscountCharge.mjs";
 import { canStoreCardPaymentReference, validateCardPaymentReference } from "@/lib/pos/cardPaymentReference.mjs";
 import { cardAttemptBlockedMessage, mapCardPaymentAttempt, CARD_ATTEMPT_OUTCOMES, CARD_ATTEMPT_STATUS, reservedPaymentCodeFrom, storedChargeSnapshotProblem, cardAttemptErrorResponse, cardRegistrationStayIdProblem, cardRegistrationStayMismatch, findActiveCardPaymentAttemptRow, getCardPaymentAttemptRow, isCardAttemptsStorageMissing, isUuid, mapCardPaymentAttemptForPos, markCardPaymentAttemptSent, normalizeDeclaredTuuEnvironment, paymentFromChargeSnapshot, registerCardPaymentAttempt, reportCardPaymentAttemptResult, reserveCardPaymentAttempt, sanitizeDeviceId, sanitizeIdempotencyKey, tuuEnvironmentCompatibilityProblem, tuuEnvironmentFromEnv } from "@/lib/pos/cardPaymentAttempts.mjs";
 import { canRevertUnpaidMark, sanitizeUnpaidNotes } from "@/lib/parkingDebtsCore.mjs";
@@ -354,6 +355,7 @@ function quoteFromChargeSnapshot(snapshot) {
     total: Number(snapshot.totalAmount || 0),
     rate: { id: snapshot.rateId || null, name: snapshot.rateName || null, billingMode: snapshot.billingMode || null, currency: snapshot.currency || "CLP" },
     coupon: snapshot.couponId ? { id: snapshot.couponId, code: snapshot.couponCode || null, benefitType: snapshot.couponBenefitType || null, value: Number.isFinite(Number(snapshot.couponBenefitValue)) ? Number(snapshot.couponBenefitValue) : null } : null,
+    storeDiscount: storeDiscountFromSnapshot(snapshot),
     snapshot,
   };
 }
@@ -914,6 +916,7 @@ export async function POST(request) {
         benefitType: quoteSnapshot.couponBenefitType || null,
         value: Number.isFinite(Number(quoteSnapshot.couponBenefitValue)) ? Number(quoteSnapshot.couponBenefitValue) : null,
       } : null,
+      storeDiscount: storeDiscountFromSnapshot(quoteSnapshot),
       snapshot: quoteSnapshot,
     };
     const exitAt = new Date().toISOString(); const paymentCode = code("PAG");
@@ -921,7 +924,7 @@ export async function POST(request) {
       const { data: redeemed, error: redeemError } = await current.db.from("coupons").update({ status: "REDEEMED", redeemed_at: exitAt, redeemed_by: current.actor.id, redeemed_stay_id: stay.id }).eq("id", confirmedQuote.coupon.id).eq("status", "ACTIVE").is("redeemed_at", null).select("id").maybeSingle();
       if (redeemError || !redeemed) return fail("El cupón ya fue utilizado o dejó de estar disponible.", 409);
     }
-    const update = { status: "PAID", exit_at: exitAt, exit_operator_id: current.actor.id, exit_operator_name: current.actor.name, payment_shift_id: isPosRequest ? posShift.id : null, elapsed_minutes: confirmedQuote.elapsedMinutes, rate_id: confirmedQuote.rate.id, rate_name: confirmedQuote.rate.name, billing_mode: confirmedQuote.rate.billingMode, subtotal_amount: confirmedQuote.subtotal, discount_amount: confirmedQuote.discount, coupon_id: confirmedQuote.coupon?.id || null, coupon_code: confirmedQuote.coupon?.code || null, net_amount: confirmedQuote.net, tax_amount: confirmedQuote.tax, total_amount: confirmedQuote.total, payment_method: input.paymentMethod, payment_code: paymentCode, updated_at: exitAt };
+    const update = { status: "PAID", exit_at: exitAt, exit_operator_id: current.actor.id, exit_operator_name: current.actor.name, payment_shift_id: isPosRequest ? posShift.id : null, elapsed_minutes: confirmedQuote.elapsedMinutes, rate_id: confirmedQuote.rate.id, rate_name: confirmedQuote.rate.name, billing_mode: confirmedQuote.rate.billingMode, subtotal_amount: confirmedQuote.subtotal, discount_amount: confirmedQuote.discount, coupon_id: confirmedQuote.coupon?.id || null, coupon_code: confirmedQuote.coupon?.code || null, net_amount: confirmedQuote.net, tax_amount: confirmedQuote.tax, total_amount: confirmedQuote.total, payment_method: input.paymentMethod, payment_code: paymentCode, updated_at: exitAt, ...storeDiscountStayColumns(quoteSnapshot) };
     if (paymentCardType) update.payment_card_type = paymentCardType;
     // Pago liberado: tiempo cubierto y cobrado (el monto viene firmado).
     if (releasedSnapshot && quote.released) {

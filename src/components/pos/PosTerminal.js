@@ -25,6 +25,8 @@ import { createTuuResultRouter } from "@/lib/pos/tuuResultRouter.mjs";
 import { abandonNativeTuuAttempt, ackNativeTuuResult, planNativeTuuSync, readNativeDeviceId, readPendingTuuState, readTuuBridgeEnvironment, resolvePosDeviceId, shouldAbandonLostTuuAttempt, shouldAckTuuResult, tuuLaunchBridge } from "@/lib/pos/tuuNativeBridge.mjs";
 import { TuuPendingPaymentCard, TuuPendingPaymentsAlert, TuuPendingPaymentsBanner } from "@/components/pos/PosTuuPendingPayments";
 import PlatePhotoCapture from "@/components/pos/PlatePhotoCapture";
+import PosStorePicker from "@/components/pos/PosStorePicker";
+import { receiptRateWithStoreDiscount, storeDiscountViewFromQuote } from "@/lib/pos/posStoreDiscount.mjs";
 import PosStreetLocationPicker, { defaultStreetSegmentId } from "@/components/pos/PosStreetLocationPicker";
 import QrTicketScanner from "@/components/pos/QrTicketScanner";
 import { ChargeBreakdownList, ClosedUnpaidExitsSummary, DebtNoticeBanner, UnpaidExitAction, UnpaidExitsReview } from "@/components/pos/PosUnpaidExit";
@@ -200,6 +202,8 @@ function buildPaymentReceiptPayload(stay, quote, parkingResponse, paymentMethod 
     payload.rateDescription = releasedReceiptRateDescription(quote?.rate?.name || stay?.rate_name, released);
     payload.chargeLines = released.chargeLines;
   }
+  // Locatario (SOL-2026-11-12-001): en la línea Tarifa, la única que la APK actual permite.
+  payload.rateDescription = receiptRateWithStoreDiscount(quote?.rate?.name || stay?.rate_name, payload.rateDescription, storeDiscountViewFromQuote(quote));
   // Con boleta emitida, Neto/IVA son los de la boleta (mismo total).
   if (boleta?.status === "ISSUED" && Number(boleta.totalAmount) === payload.amount && Number.isFinite(Number(boleta.netAmount))) {
     payload.netAmount = Number(boleta.netAmount);
@@ -759,6 +763,18 @@ async function getPosVehicleQuote(stayId, couponToken = null) {
   return { ok: response.ok, status: response.status, payload };
 }
 
+// Con locatario (SOL-2026-11-12-001): solo viaja su id; el % lo pone el servidor.
+async function getPosVehicleStoreQuote(stayId, storeId) {
+  const response = await fetch(`/api/pos/stays/${encodeURIComponent(stayId)}/quote`, {
+    method: "POST",
+    headers: { "x-parkfacil-portal": "terminal", "content-type": "application/json" },
+    cache: "no-store",
+    body: JSON.stringify({ storeId }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  return { ok: response.ok, status: response.status, payload };
+}
+
 async function getPosPaymentsToday() {
   const response = await fetch("/api/pos/payments", {
     headers: { "x-parkfacil-portal": "terminal" },
@@ -1071,6 +1087,12 @@ export default function PosTerminal() {
   const [couponCodeInput, setCouponCodeInput] = useState("");
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponMessage, setCouponMessage] = useState(null);
+  // Descuentos por locatario (SOL-2026-11-12-001): comparten con el cupón el candado y el
+  // bloqueo de PAGAR (couponLockRef, couponBusy); solo uno de los dos queda aplicado.
+  const [storeDiscountsEnabled, setStoreDiscountsEnabled] = useState(false);
+  const [appliedStoreId, setAppliedStoreId] = useState(null);
+  const [storePickerOpen, setStorePickerOpen] = useState(false);
+  const [storeMessage, setStoreMessage] = useState(null);
   const couponRequestRef = useRef(0);
   const couponLockRef = useRef(false);
   const selectedStayIdRef = useRef(null);
@@ -1202,6 +1224,7 @@ export default function PosTerminal() {
       setPlatePhotoGpsMode(photoSettings?.gpsMode || "DISABLED");
       setCardPaymentsEnabled(summary.payload?.data?.cardPaymentsEnabled === true);
       setCouponsEnabled(summary.payload?.data?.couponsEnabled === true);
+      setStoreDiscountsEnabled(summary.payload?.data?.storeDiscountsEnabled === true);
       const nextStreetLocation = summary.payload?.data?.streetLocation;
       setStreetLocation(nextStreetLocation?.enabled ? nextStreetLocation : { enabled: false, segments: [], defaultSegmentId: null });
     } catch {
@@ -1933,6 +1956,9 @@ export default function PosTerminal() {
     setCouponCodeInput("");
     setCouponBusy(false);
     setCouponMessage(null);
+    setAppliedStoreId(null);
+    setStorePickerOpen(false);
+    setStoreMessage(null);
   }
 
   // Leer QR Descuento (SOL-2026-10-19-002): una sola lectura o consulta a la vez
@@ -1948,6 +1974,7 @@ export default function PosTerminal() {
     const isCurrent = () => couponRequestRef.current === requestId && selectedStayIdRef.current === stayId;
     setCouponBusy(true);
     setCouponMessage(null);
+    setStoreMessage(null);
     try {
       await work({ stayId, isCurrent });
     } finally {
@@ -1973,16 +2000,17 @@ export default function PosTerminal() {
       }
       if (!response.ok || response.payload?.data?.stay?.id !== stayId) {
         const reason = response.payload?.error || "No fue posible aplicar el cupón.";
-        setCouponMessage({ type: "error", text: replacing ? `${reason} Se mantiene el cupón anterior.` : reason });
+        setCouponMessage({ type: "error", text: replacing ? `${reason} Se mantiene el cupón anterior.` : appliedStoreId ? `${reason} Se mantiene el descuento del locatario.` : reason });
         return;
       }
       setSelectedVehicle(response.payload.data);
       setAppliedCouponToken(couponToken);
+      setAppliedStoreId(null);
       setCouponEntryOpen(false);
       setCouponCodeInput("");
       setPaymentStep("MENU");
       setPaymentMessage("");
-      setCouponMessage({ type: "success", text: replacing ? "Cupón reemplazado. Revisa el nuevo total antes de cobrar." : "Cupón aplicado. Revisa el nuevo total antes de cobrar." });
+      setCouponMessage({ type: "success", text: replacing ? "Cupón reemplazado. Revisa el nuevo total antes de cobrar." : appliedStoreId ? "El cupón reemplazó el descuento del locatario. Revisa el nuevo total antes de cobrar." : "Cupón aplicado. Revisa el nuevo total antes de cobrar." });
     } catch {
       if (isCurrent()) setCouponMessage({ type: "error", text: "Error de red al validar el cupón. Revisa la conexión y vuelve a intentar." });
     }
@@ -2020,6 +2048,40 @@ export default function PosTerminal() {
         }
       } catch {
         if (isCurrent()) setCouponMessage({ type: "error", text: "Error de red al quitar el cupón. Vuelve a intentar." });
+      }
+    });
+  }
+
+  // Elegir (store) o quitar (null) el locatario: siempre con un cálculo firmado nuevo. Si
+  // falla se conserva el último cálculo válido.
+  function changeStoreDiscount(store) {
+    setStorePickerOpen(false);
+    void runCouponRequest(async ({ stayId, isCurrent }) => {
+      const replacedCoupon = Boolean(appliedCouponToken);
+      try {
+        const response = store ? await getPosVehicleStoreQuote(stayId, store.id) : await getPosVehicleQuote(stayId);
+        if (!isCurrent()) return;
+        if (response.status === 401) {
+          redirectToPosLogin("sesion-expirada");
+          return;
+        }
+        if (!response.ok || response.payload?.data?.stay?.id !== stayId) {
+          const reason = response.payload?.error || "No fue posible cambiar el descuento.";
+          setStoreMessage({ type: "error", text: appliedStoreId || replacedCoupon ? `${reason} Se mantiene el descuento anterior.` : reason });
+          return;
+        }
+        const detail = response.payload.data;
+        const view = storeDiscountViewFromQuote(detail.quote);
+        setSelectedVehicle(detail);
+        setAppliedStoreId(view?.storeId || null);
+        setAppliedCouponToken(null);
+        setPaymentStep("MENU");
+        setPaymentMessage("");
+        if (!view) setStoreMessage({ type: "info", text: "Descuento quitado. El total volvió a calcularse." });
+        else if (!view.percent) setStoreMessage({ type: "info", text: `${view.name} tiene 0 %: el total no cambia.` });
+        else setStoreMessage({ type: "success", text: `${replacedCoupon ? "El locatario reemplazó el cupón. " : ""}Revisa el nuevo total antes de cobrar.` });
+      } catch {
+        if (isCurrent()) setStoreMessage({ type: "error", text: "Error de red al calcular el descuento. Revisa la conexión y vuelve a intentar." });
       }
     });
   }
@@ -2075,7 +2137,17 @@ export default function PosTerminal() {
   // sustituye el importe en silencio. Se usa tanto si la cotización llegó
   // vencida al cliente como si el servidor la rechaza por vencida.
   async function refreshExpiredQuote(reasonPrefix, { targetStep = "CASH_CONFIRM" } = {}) {
-    let refreshedQuote = await getPosVehicleQuote(selectedVehicle.stay.id, appliedCouponToken);
+    let refreshedQuote = appliedStoreId
+      ? await getPosVehicleStoreQuote(selectedVehicle.stay.id, appliedStoreId)
+      : await getPosVehicleQuote(selectedVehicle.stay.id, appliedCouponToken);
+    // El locatario venció o se desactivó mientras se cobraba: se recalcula sin él y se avisa.
+    if (appliedStoreId && !refreshedQuote.ok && String(refreshedQuote.payload?.code || "").startsWith("STORE_DISCOUNT_")) {
+      const text = `${refreshedQuote.payload?.error || "El descuento ya no es válido."} Se quitó el descuento.`;
+      setAppliedStoreId(null);
+      setStoreMessage({ type: "error", text });
+      reasonPrefix = text;
+      refreshedQuote = await getPosVehicleQuote(selectedVehicle.stay.id);
+    }
     // El cupón dejó de ser válido (usado, vencido): se recalcula sin él y se avisa.
     if (appliedCouponToken && !refreshedQuote.ok && String(refreshedQuote.payload?.code || "").startsWith("COUPON_")) {
       setAppliedCouponToken(null);
@@ -4328,6 +4400,12 @@ export default function PosTerminal() {
               <span className="text-sm font-black uppercase tracking-[0.06em] text-slate-900">Total neto del turno</span>
               <span className="text-2xl font-black text-slate-900">{formatCurrency(totals.netAmount)}</span>
             </div>
+            {totals.storeDiscounts?.count ? (
+              <p className="mt-2 rounded-xl bg-indigo-50 p-3 text-xs font-semibold text-indigo-950">
+                Descuentos por locatario: {formatCurrency(totals.storeDiscounts.discountAmount)} en {totals.storeDiscounts.count} {totals.storeDiscounts.count === 1 ? "salida" : "salidas"}. Ya están restados de los pagos.
+              </p>
+            ) : null}
+            {totals.storeDiscounts === null ? <p className="mt-2 text-xs font-semibold text-amber-800">No fue posible leer los descuentos por locatario. No afecta los montos del cierre.</p> : null}
           </div>
         </div>
 
@@ -4915,6 +4993,8 @@ export default function PosTerminal() {
     const releasedNoCharge = Boolean(quoteView?.releasedNoCharge);
     const couponView = hasPayableQuote ? couponViewFromQuote(quote) : null;
     // Leer QR Descuento encima de PAGAR: no aplica a Pago liberado ni con un pago con tarjeta sin cerrar.
+    const storeView = hasPayableQuote ? storeDiscountViewFromQuote(quote) : null;
+    const detailStoreVisible = storeDiscountsEnabled && hasPayableQuote && !quote?.released && !releasedNoCharge && !pendingTuuPaymentFor(stay?.id);
     const detailCouponVisible = couponsEnabled && hasPayableQuote && !quote?.released && !releasedNoCharge && !pendingTuuPaymentFor(stay?.id);
 
     return (
@@ -4953,7 +5033,7 @@ export default function PosTerminal() {
             <p className="text-xs font-black uppercase tracking-[0.08em] text-rose-700">TOTAL A PAGAR</p>
             {detailBreakdown ? (
               <div className="mt-1 space-y-1">
-                {renderCouponLines(couponView, { text: "text-rose-800", strong: "text-rose-950" })}
+                {renderCouponLines(couponView || storeView, { text: "text-rose-800", strong: "text-rose-950" })}
                 <div className="flex items-center justify-between gap-3 text-sm font-semibold text-rose-800">
                   <span>Neto</span>
                   <span className="font-bold text-rose-950">{formatCurrency(detailBreakdown.netAmount)}</span>
@@ -4990,6 +5070,7 @@ export default function PosTerminal() {
             </button>
           ) : (
             <div className="flex flex-col gap-2 sm:w-80">
+              {detailStoreVisible ? renderStorePanel(storeView) : null}
               {detailCouponVisible ? renderCouponPanel(couponView) : null}
               <button
                 type="button"
@@ -4997,12 +5078,12 @@ export default function PosTerminal() {
                 disabled={selectedVehicleLoading || !hasPayableQuote || couponBusy}
                 className="rounded-xl bg-rose-900 px-4 py-3 text-sm font-black uppercase tracking-[0.08em] text-white transition hover:bg-rose-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
               >
-                {couponBusy ? "VALIDANDO CUPÓN..." : "PAGAR"}
+                {couponBusy ? "CALCULANDO DESCUENTO..." : "PAGAR"}
               </button>
             </div>
           )}
           <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700">
-            {releasedNoCharge ? "Patente liberada sin excedente." : hasPayableQuote ? (isZeroTotalCouponCharge(quote) ? "El cupón cubre el total: la salida es sin cargo." : "Preparado para seleccionar medio de pago.") : quoteView?.blockedMessage || "No existe una tarifa activa para esta estadía."}
+            {releasedNoCharge ? "Patente liberada sin excedente." : hasPayableQuote ? (isZeroTotalCouponCharge(quote) ? `El ${storeView ? "descuento del locatario" : "cupón"} cubre el total: la salida es sin cargo.` : "Preparado para seleccionar medio de pago.") : quoteView?.blockedMessage || "No existe una tarifa activa para esta estadía."}
           </div>
           <UnpaidExitAction
             stay={stay}
@@ -5049,13 +5130,37 @@ export default function PosTerminal() {
           </div>
         ) : null}
         <div className="flex items-center justify-between gap-3 text-sm font-semibold text-emerald-700">
-          <span>Cupón {couponView.code}{couponView.benefit ? ` · ${couponView.benefit}` : ""}</span>
+          {couponView.storeId ? <span className="min-w-0 break-words">Locatario {couponView.name} · {couponView.percent} %</span> : <span>Cupón {couponView.code}{couponView.benefit ? ` · ${couponView.benefit}` : ""}</span>}
         </div>
-        <div className="flex items-center justify-between gap-3 text-sm font-semibold text-emerald-700">
-          <span>Descuento</span>
-          <span className="font-bold">-{formatCurrency(couponView.discount)}</span>
-        </div>
+        {couponView.storeId && !couponView.discount ? null : (
+          <div className="flex items-center justify-between gap-3 text-sm font-semibold text-emerald-700">
+            <span>Descuento</span>
+            <span className="font-bold">-{formatCurrency(couponView.discount)}</span>
+          </div>
+        )}
       </>
+    );
+  }
+
+  // Locatario (SOL-2026-11-12-001): el detalle del vehículo y la ventana de pago comparten
+  // estado y acciones, igual que el cupón.
+  function renderStorePanel(storeView) {
+    return (
+      <div className="space-y-2 rounded-2xl border border-indigo-200 bg-indigo-50 p-3">
+        {storeView ? (
+          <div className="flex items-center justify-between gap-3">
+            <p className="min-w-0 break-words text-sm font-black text-indigo-950">{storeView.name} · {storeView.percent} %</p>
+            <button type="button" onClick={() => changeStoreDiscount(null)} disabled={couponBusy} className="shrink-0 rounded-xl border border-indigo-300 bg-white px-3 py-2 text-xs font-black uppercase tracking-[0.06em] text-indigo-900 disabled:opacity-60">
+              QUITAR
+            </button>
+          </div>
+        ) : null}
+        <button type="button" onClick={() => setStorePickerOpen(true)} disabled={couponBusy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-800 px-4 py-3 text-sm font-black tracking-[0.04em] text-white transition hover:bg-indigo-700 disabled:opacity-60">
+          {couponBusy ? <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" /> : null}
+          {storeView ? "CAMBIAR LOCATARIO" : "ELEGIR LOCATARIO"}
+        </button>
+        {storeMessage ? <p role="status" className={`text-xs font-semibold ${storeMessage.type === "error" ? "text-rose-700" : "text-indigo-900"}`}>{storeMessage.text}</p> : null}
+      </div>
     );
   }
 
@@ -5128,6 +5233,8 @@ export default function PosTerminal() {
     const quoteBreakdown = quoteView?.payable && quoteView.total !== null ? getTaxBreakdown(quoteView.total) : null;
     const paymentBreakdown = paymentResult ? getTaxBreakdown(paymentResult.total) : null;
     const couponView = couponViewFromQuote(quote);
+    const storeView = storeDiscountViewFromQuote(quote);
+    const storeControlsVisible = storeDiscountsEnabled && quoteView?.payable && !quote?.released && paymentStep === "MENU";
     // Cupones: no aplican a Pago liberado (regla del servidor) ni con un pago con tarjeta pendiente.
     const couponControlsVisible = couponsEnabled && quoteView?.payable && !quote?.released && paymentStep === "MENU";
     // Total $0 por el cupón: salida sin cargo confirmada (efectivo $0), nunca TUU.
@@ -5159,7 +5266,7 @@ export default function PosTerminal() {
               <p className="mt-1 text-2xl font-black text-slate-900">{stay?.license_plate || "-"}</p>
               {quoteBreakdown ? (
                 <div className="mt-3 space-y-1">
-                  {renderCouponLines(couponView, { text: "text-slate-700", strong: "text-slate-900" })}
+                  {renderCouponLines(couponView || storeView, { text: "text-slate-700", strong: "text-slate-900" })}
                   <div className="flex items-center justify-between gap-3 text-sm font-semibold text-slate-700">
                     <span>Neto</span>
                     <span className="font-bold text-slate-900">{formatCurrency(quoteBreakdown.netAmount)}</span>
@@ -5178,6 +5285,7 @@ export default function PosTerminal() {
               )}
             </div>
 
+            {storeControlsVisible && !tuuPendingForStay ? renderStorePanel(storeView) : null}
             {couponControlsVisible && !tuuPendingForStay ? renderCouponPanel(couponView) : null}
 
             {paymentStep === "MENU" && tuuPendingForStay ? (
@@ -5194,7 +5302,7 @@ export default function PosTerminal() {
 
             {paymentStep === "MENU" && !tuuPendingForStay && zeroTotalCoupon ? (
               <button type="button" onClick={() => handlePaymentSelection("CASH")} disabled={couponBusy} className="min-h-20 w-full rounded-2xl bg-emerald-600 px-4 py-5 text-lg font-black text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">
-                SALIDA SIN CARGO (CUPÓN)
+                {storeView ? "SALIDA SIN CARGO (LOCATARIO)" : "SALIDA SIN CARGO (CUPÓN)"}
               </button>
             ) : null}
 
@@ -5219,7 +5327,7 @@ export default function PosTerminal() {
             {paymentStep === "CASH_CONFIRM" ? (
               <div className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
                 <p className="text-lg font-black text-emerald-950">{zeroTotalCoupon ? "¿CONFIRMA SALIDA SIN CARGO?" : "¿CONFIRMA PAGO EN EFECTIVO?"}</p>
-                {zeroTotalCoupon ? <p className="text-sm font-semibold text-emerald-900">El cupón cubre el total. Se registra la salida con $0 y el cupón queda utilizado.</p> : null}
+                {zeroTotalCoupon ? <p className="text-sm font-semibold text-emerald-900">{storeView ? `El descuento de ${storeView.name} cubre el total. Se registra la salida con $0.` : "El cupón cubre el total. Se registra la salida con $0 y el cupón queda utilizado."}</p> : null}
                 <div className="grid gap-2 text-sm font-semibold text-emerald-950 sm:grid-cols-2">
                   <div><span className="block text-xs font-black uppercase tracking-[0.08em] text-emerald-700">Patente</span>{stay?.license_plate || "-"}</div>
                   <div><span className="block text-xs font-black uppercase tracking-[0.08em] text-emerald-700">Total</span>{formatQuoteAmount(quote)}</div>
@@ -5955,6 +6063,14 @@ export default function PosTerminal() {
         </div>
       ) : null}
       {paymentModalOpen ? renderPaymentModal() : null}
+      {storePickerOpen && selectedVehicle ? (
+        <PosStorePicker
+          selectedId={appliedStoreId}
+          onSelect={changeStoreDiscount}
+          onClose={() => setStorePickerOpen(false)}
+          onSessionExpired={() => redirectToPosLogin("sesion-expirada")}
+        />
+      ) : null}
 
       {photoCaptureOpen ? (
         <PlatePhotoCapture

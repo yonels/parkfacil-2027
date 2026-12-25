@@ -72,9 +72,9 @@ export function discountScanFailureMessage(result) {
   return { type: "error", text: DISCOUNT_SCAN_MESSAGES.unavailable };
 }
 
-// Total $0 por el cupón: salida sin cargo confirmada por el operador. Se registra
+// Total $0 por el cupón o por el descuento del locatario: salida sin cargo confirmada por el operador. Se registra
 // como efectivo $0 (decisión del usuario, 2026-10-19) y nunca se envía a TUU.
 export function isZeroTotalCouponCharge(quote) {
   const snapshot = quote?.snapshot;
-  return Boolean(snapshot?.couponId) && Number(snapshot.totalAmount) === 0;
+  return Boolean(snapshot?.couponId || snapshot?.storeDiscountId) && Number(snapshot.totalAmount) === 0;
 }

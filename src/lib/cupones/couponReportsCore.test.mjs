@@ -79,7 +79,7 @@ test("reports accept type coupons; route and page wire the Cupones tab behind th
   assert.ok(block.indexOf("couponsEnabled()") < block.indexOf("searchCouponRedemptions"));
   const page = readFileSync(new URL("../../app/reportes-off-street/page.js", import.meta.url), "utf8");
   assert.match(page, /\.\.\.\(couponsVisible\(\) \? \[\{ id: "cupones", label: "Cupones" \}\] : \[\]\)/);
-  assert.match(page, /\["couponCode", "Cupón"\], \["discountAmount", "Descuento cupón"\], \["amount", "Monto"\]/);
+  assert.match(page, /\["couponCode", "Cupón"\], \["storeDiscount", "Locatario"\], \["discountAmount", "Descuento"\], \["amount", "Monto"\]/);
   assert.match(page, /\["couponCount", "Cupones canjeados"\], \["couponDiscountAmount", "Descuento cupones"\]/);
   const service = readFileSync(new URL("../offStreetRevenueService.js", import.meta.url), "utf8");
   assert.match(service, /payment_shift_id,coupon_id,coupon_code,discount_amount"/);

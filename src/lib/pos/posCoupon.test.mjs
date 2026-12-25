@@ -102,12 +102,12 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 test("POS quote route: POST recalculates with the coupon, refused where coupons are off and for released stays", () => {
   const source = read("../../app/api/pos/stays/[stayId]/quote/route.js");
   const post = source.slice(source.indexOf("export async function POST"), source.indexOf("async function quoteStay"));
-  assert.ok(post.indexOf("couponsEnabled()") < post.indexOf("request.json()"));
+  assert.ok(post.indexOf("couponsEnabled()") < post.indexOf("couponTokenForRequest("));
   assert.match(post, /status: 403/);
   assert.match(source, /RELEASED_PAYMENT_NO_COUPON/);
   // Etapa C: además el módulo activo de la empresa del estacionamiento.
   assert.match(source, /couponToken && !\(await couponsActiveForParking\(authorization\.db, parking\.id\)\)/);
-  assert.match(source, /quoteOpenPosStay\(authorization\.db, parking\.id, stayId, \{ now: new Date\(\), \.\.\.\(couponToken \? \{ couponToken \} : \{\}\) \}\)/);
+  assert.match(source, /quoteOpenPosStay\(authorization\.db, parking\.id, stayId, \{ now: new Date\(\), \.\.\.\(couponToken \? \{ couponToken \} : \{\}\), /);
   assert.match(read("../posStaysService.js"), /\.\.\.\(options\.couponToken \? \{ couponToken: options\.couponToken \} : \{\}\)/);
   assert.match(read("../../app/api/pos/stays/route.js"), /couponsEnabled: await couponsActiveForParking\(authorization\.db, parking\.id\)/);
 });
@@ -199,5 +199,5 @@ test("total $0 solo por cupón firmado", () => {
 
 test("POS quote with a coupon never creates a Webpay quote (total $0 by coupon used to fail with INVALID_QUOTE_BREAKDOWN)", () => {
   const source = read("../parkingStayQuoteService.js");
-  assert.match(source, /if \(publicQuote\.payable && !quote\.coupon && process\.env\.WEBPAY_QUOTE_HMAC_SECRET\) \{/);
+  assert.match(source, /if \(publicQuote\.payable && !quote\.coupon && !quote\.storeDiscount && process\.env\.WEBPAY_QUOTE_HMAC_SECRET\) \{/);
 });
