@@ -5,14 +5,12 @@ import Link from "next/link";
 import { ArrowRight, Search } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import PageHeader from "@/components/ui/PageHeader";
-import StatusBadge from "@/components/ui/StatusBadge";
 import TarifaResumen from "@/components/tarifas/TarifaResumen";
 import TarifasGrid from "@/components/tarifas/TarifasGrid";
 import PlanCreateModal from "@/components/tarifas/PlanCreateModal";
 import ParkFacilDataGrid from "@/components/ui/ParkFacilDataGrid";
 import { authenticatedFetch } from "@/lib/supabaseBrowser";
 import {
-  getTarifasDemo,
   hasImplementation,
   isCustomPlan,
   getEstadoLabel,
@@ -20,10 +18,9 @@ import {
   getModalidadLabel,
 } from "@/data/tarifas.mjs";
 
-const demoTarifas = getTarifasDemo();
 const estados = ["Todos", "active", "inactive", "draft", "archived"];
 const tipos = ["Todos", "monthly_subscription", "per_transaction", "per_parking", "equipment_bundle", "implementation_only", "custom"];
-const monedas = ["Todos", "CLP", "UF", "USD"];
+const monedas = ["Todos", "CLP", "UF"];
 const modalidades = ["Todos", "monthly", "annual", "one_time", "per_transaction", "mixed"];
 const implementacion = ["Todos", "si", "no"];
 const personalizados = ["Todos", "si", "no"];
@@ -43,7 +40,11 @@ function matchesSearch(values, query) {
 }
 
 export default function TarifasPage() {
-  const [tarifas, setTarifas] = useState(demoTarifas);
+  // Solo planes reales de commercial_plans (antes se mezclaban con 4 planes
+  // demostrativos de src/data/tarifas.mjs, con precios ficticios).
+  const [tarifas, setTarifas] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [estado, setEstado] = useState("Todos");
   const [tipo, setTipo] = useState("Todos");
@@ -61,11 +62,15 @@ export default function TarifasPage() {
   useEffect(() => {
     let active = true;
     authenticatedFetch("/api/planes", { cache: "no-store" }).then(async (response) => {
-      if (!response.ok) return null;
+      if (!response.ok) throw new Error("No fue posible cargar los planes.");
       const body = await response.json();
-      if (active && Array.isArray(body.data)) setTarifas([...body.data, ...demoTarifas]);
+      if (active && Array.isArray(body.data)) setTarifas(body.data);
       if (active) setIsRoot(Boolean(body.permissions?.canCreate));
-    }).catch(() => {});
+    }).catch((error) => {
+      if (active) setErrorCarga(error instanceof Error ? error.message : "No fue posible cargar los planes.");
+    }).finally(() => {
+      if (active) setCargando(false);
+    });
     fetch("/api/auth/session", { cache: "no-store" }).then(async (response) => {
       if (!response.ok) return null;
       const body = await response.json();
@@ -136,12 +141,13 @@ export default function TarifasPage() {
           title="Planes"
           description="Administración de planes, asignaciones por empresa y condiciones comerciales de ParkFacil."
           actions={[
-            <PlanCreateModal key="nuevo" onCreated={(plan) => setTarifas((current) => [plan, ...current])} />,
+            // Crear plan: solo Root (la API ya rechaza al resto con 403).
+            isRoot ? <PlanCreateModal key="nuevo" onCreated={(plan) => setTarifas((current) => [plan, ...current])} /> : null,
           ]}
         />
 
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
-          <TarifaResumen title="Total de planes" value={resumen.total} description="Datos de referencia" tone="info" />
+          <TarifaResumen title="Total de planes" value={resumen.total} description="Planes registrados" tone="info" />
           <TarifaResumen title="Planes activos" value={resumen.active} description="Disponibles" tone="positive" />
           <TarifaResumen title="Planes inactivos" value={resumen.inactive} description="Sin vigencia" tone="warning" />
           <TarifaResumen title="Planes por estacionamiento" value={resumen.porEstacionamiento} description="Cobro por espacio" tone="neutral" />
@@ -181,9 +187,8 @@ export default function TarifasPage() {
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <h3 className="text-xl font-semibold text-[#041E42]">Catálogo de planes</h3>
-              <p className="mt-2 text-sm text-slate-600">Listado visual preparado para la administración comercial y contractual de ParkFacil.</p>
+              <p className="mt-2 text-sm text-slate-600">Planes comerciales registrados en ParkFacil. Haz clic en un plan para ver su detalle, editarlo o archivarlo.</p>
             </div>
-            <StatusBadge variant="warning">Demostrativo</StatusBadge>
           </div>
 
           <div className="mt-6 space-y-4">
@@ -208,7 +213,7 @@ export default function TarifasPage() {
               <label className="space-y-2 text-sm text-slate-600">
                 <span>Moneda</span>
                 <select value={moneda} onChange={(event) => setMoneda(event.target.value)} className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 outline-none">
-                  {monedas.map((item) => <option key={item} value={item}>{item}</option>)}
+                  {monedas.map((item) => <option key={item} value={item}>{item === "CLP" ? "$ Pesos" : item}</option>)}
                 </select>
               </label>
               <label className="space-y-2 text-sm text-slate-600">
@@ -233,11 +238,21 @@ export default function TarifasPage() {
           </div>
 
           <div className="mt-6">
-            {resultados.length > 0 ? (
+            {cargando ? (
+              <div className="rounded-3xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600">
+                Cargando planes…
+              </div>
+            ) : errorCarga ? (
+              <div role="alert" className="rounded-3xl border border-red-200 bg-red-50 p-8 text-center text-sm font-semibold text-red-700">
+                {errorCarga}
+              </div>
+            ) : resultados.length > 0 ? (
               <TarifasGrid tarifas={resultados} />
             ) : (
               <div className="rounded-3xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600">
-                No hay planes que coincidan con los filtros aplicados.
+                {tarifas.length === 0
+                  ? isRoot ? "Aún no hay planes comerciales registrados. Usa «Crear plan» para agregar el primero." : "Aún no hay planes comerciales registrados."
+                  : "No hay planes que coincidan con los filtros aplicados."}
               </div>
             )}
           </div>
@@ -246,10 +261,10 @@ export default function TarifasPage() {
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <div>
             <h3 className="text-xl font-semibold text-[#041E42]">Empresas y planes asignados</h3>
-            <p className="mt-2 text-sm text-slate-600">Asignaciones contractuales reales. La clasificación comercial legacy no se utiliza como plan.</p>
+            <p className="mt-2 text-sm text-slate-600">Asignaciones contractuales reales. La clasificación comercial legacy no se utiliza como plan.{isRoot ? " Haz doble clic en una empresa para ver y gestionar el plan de sus contratos." : ""}</p>
           </div>
           <div className="mt-6">
-            <ParkFacilDataGrid storageKey="tarifas:empresas-planes" columns={companyColumns} rows={empresasFiltradas} onRowDoubleClick={(empresa)=>{window.location.href=`/empresas/${empresa.id}`}} globalSearchPlaceholder="Buscar empresa, contrato o plan..." emptyMessage="Sin empresas" exportFilename="empresas_planes_asignados" exportSheetName="Empresas y planes" />
+            <ParkFacilDataGrid storageKey="tarifas:empresas-planes" columns={companyColumns} rows={empresasFiltradas} onRowDoubleClick={(empresa)=>{window.location.href=isRoot?`/tarifas/empresas/${empresa.id}`:`/empresas/${empresa.id}`}} globalSearchPlaceholder="Buscar empresa, contrato o plan..." emptyMessage="Sin empresas" exportFilename="empresas_planes_asignados" exportSheetName="Empresas y planes" />
             {!empresasFiltradas.length ? <p className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600">No hay empresas que coincidan con la búsqueda.</p> : null}
           </div>
         </section>

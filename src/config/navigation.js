@@ -1,4 +1,7 @@
-import { LayoutGrid, BarChart3, ParkingSquare, ShieldCheck, KeyRound, Wallet, WalletCards, BadgeDollarSign, Layers, Users, Handshake, RadioTower, Monitor, FileChartColumnIncreasing, Settings2, Plug2, BookOpen, Calculator, SlidersHorizontal, ScanLine, TicketPercent, Clock3, ReceiptText, MapPinned, UserCircle, Hash, BadgeCheck } from "lucide-react";
+import { Camera, LayoutGrid, BarChart3, ParkingSquare, ShieldCheck, KeyRound, Wallet, WalletCards, BadgeDollarSign, Layers, Users, Handshake, RadioTower, Monitor, FileChartColumnIncreasing, Settings2, Plug2, BookOpen, Calculator, SlidersHorizontal, ScanLine, TicketPercent, Clock3, ReceiptText, MapPinned, UserCircle, Hash, BadgeCheck, MessageSquareText, Compass, Store } from "lucide-react";
+import { flattenReports, subTree } from "../lib/reports/engine/registry.mjs";
+
+const RELEASED_PLATE_REPORTS = flattenReports(subTree(["off-patentes"]));
 
 // Reorganización 2026-08-28 (auditoría "arquitectura administrativa"):
 // separa la navegación en 4 pilares claramente distintos, en vez de mezclar
@@ -38,12 +41,13 @@ import { LayoutGrid, BarChart3, ParkingSquare, ShieldCheck, KeyRound, Wallet, Wa
 export const navigationItems = [
   { href: "/", label: "Inicio", icon: LayoutGrid, active: true },
   { href: "/modelo-dashboard", label: "Dashboard General", icon: BarChart3 },
-  // Para platform_admin (Root), este ítem nunca abre /data-entry con la
-  // sesión Root: Sidebar/MobileNavigation lo interceptan y llevan al login
-  // real de operador en el origen del Portal Cliente. Root nunca opera el
-  // terminal directamente (PORTAL_FORBIDDEN se mantiene intacto). Ver
-  // src/lib/auth/operatorAccessUrl.mjs y src/app/acceso-operador/page.js.
-  { href: "/data-entry", label: "Data Entry", icon: ScanLine, platformAdminGateway: true },
+  // «Data Entry» (SOL-2026-10-30-003, decisión del usuario 2026-10-30): solo
+  // Root lo ve, y abre el POS en modo demostración para mostrar a clientes
+  // (sin servidor, impresora ni cobro). Al vivir bajo /administracion queda
+  // oculto en el Portal Cliente (administradores y operadores). La ruta
+  // /data-entry y el acceso /acceso-operador siguen existiendo; solo dejan de
+  // ofrecerse en el menú.
+  { href: "/administracion/data-entry-demo", label: "Data Entry", icon: ScanLine },
 
   // ============================================================
   // OFF STREET -- árbol propio, en paralelo a On Street (ya no hay un nodo
@@ -61,7 +65,7 @@ export const navigationItems = [
     // primer ítem del árbol, mismo lugar que ocupa "Dashboard" en On Street
     // (/on-street-qr). No reemplaza /modelo-dashboard (Dashboard General de
     // Plataforma, fuera de este alcance) ni mezcla datos On Street.
-    activePrefix: ["/dashboard-off-street", "/reportes-off-street", "/estacionamientos", "/operacion", "/turnos", "/control-accesos", "/recaudacion", "/deudas", "/pagos-tarjeta", "/abonados", "/tarifas", "/administracion-tarifas", "/simulador-tarifas", "/dispositivos", "/monitoreo", "/pago-liberado", "/cupones"],
+    activePrefix: ["/dashboard-off-street", "/reportes-off-street", "/estacionamientos", "/fotografia-patente", "/operacion", "/turnos", "/control-accesos", "/recaudacion", "/deudas", "/pagos-tarjeta", "/abonados", "/tarifas", "/administracion-tarifas", "/simulador-tarifas", "/dispositivos", "/monitoreo", "/descuentos-locatario", "/pago-liberado", "/cupones"],
     children: [
       { href: "/dashboard-off-street", label: "Dashboard", icon: BarChart3 },
       {
@@ -94,6 +98,8 @@ export const navigationItems = [
             ],
           },
           { href: "/control-accesos", label: "Accesos", icon: ShieldCheck },
+          // Antes solo se llegaba desde la ficha del estacionamiento (SOL-2026-11-04-007).
+          { href: "/fotografia-patente", label: "Fotografía de patente", icon: Camera },
         ],
       },
       {
@@ -110,6 +116,8 @@ export const navigationItems = [
       // Pago liberado (módulo contratado): gestión del administrador y
       // supervisión Root. Oculto al operador (COMPANY_ADMIN_PREFIXES).
       { href: "/pago-liberado", label: "Pago liberado", icon: BadgeCheck },
+      // % de descuento por tienda o restaurante (SOL-2026-11-12-001): administrador y Root.
+      { href: "/descuentos-locatario", label: "Descuentos por locatario", icon: Store },
       // Cupones de descuento (SOL-2026-10-19-001): se canjean en el cobro Off
       // Street, por eso viven en este árbol (antes en Administración). Solo
       // administrador y con Off Street contratado (COMPANY_ADMIN_PREFIXES y
@@ -123,8 +131,10 @@ export const navigationItems = [
         icon: TicketPercent,
         activePrefix: "/cupones",
         children: [
-          { href: "/cupones", label: "Consultar cupones" },
-          { href: "/cupones/crear", label: "Crear cupones" },
+          { href: "/cupones/configurar", label: "Configurar cupones" },
+          // SOL-2026-12-18-002: «Crear» y «Consultar» eran la misma pantalla; queda una
+          // sola opción «Cupones» (/cupones/crear redirige con el formulario abierto).
+          { href: "/cupones", label: "Cupones" },
           { href: "/cupones/eliminar", label: "Eliminar cupones" },
         ],
       },
@@ -135,6 +145,11 @@ export const navigationItems = [
           { href: "/administracion-tarifas", label: "Tarifas", icon: BadgeDollarSign },
           { href: "/tarifas", label: "Planes", icon: Layers },
           { href: "/simulador-tarifas", label: "Simulador de tarifas", icon: Calculator },
+          // Boleta electrónica (Haulmer): acceso directo pedido por el usuario
+          // 2026-10-28 (SOL-2026-10-20-001); antes solo se llegaba desde la
+          // tarjeta "Módulos adicionales" de /tarifas. Visibilidad ya definida en
+          // permissions.mjs: administrador de empresa con Off Street y Root.
+          { href: "/tarifas/modulos/boleta-electronica", label: "Boleta electrónica", icon: ReceiptText },
         ],
       },
       { href: "/monitoreo", label: "Monitoreo", icon: Monitor },
@@ -142,6 +157,17 @@ export const navigationItems = [
       // una ruta real, se preserva deshabilitado tal como estaba.
       // Fase 4: reemplaza el placeholder "próximamente" por la ruta real.
       { href: "/reportes-off-street", label: "Reportes", icon: FileChartColumnIncreasing },
+      // Reportes de Pago liberado / Patentes Autorizadas (SOL-2026-10-28-005,
+      // opción B): carpeta del menú con un enlace por reporte (cada uno con su
+      // propia ruta, para que el menú marque el activo). Nombres y orden salen
+      // del registro del motor de reportes. Mismo acceso que Reportes
+      // (COMPANY_ADMIN_PREFIXES y Root).
+      {
+        label: "Reportes Pago liberado",
+        icon: FileChartColumnIncreasing,
+        activePrefix: "/reportes-off-street/patentes-autorizadas",
+        children: RELEASED_PLATE_REPORTS.map((report) => ({ href: `/reportes-off-street/patentes-autorizadas/${report.id}`, label: report.label })),
+      },
     ],
   },
 
@@ -250,6 +276,55 @@ export const navigationItems = [
   },
 
   // ============================================================
+  // CENTRO DE CONTROL SMS (SOL-2026-10-29-007) -- transversal a On Street,
+  // Off Street, alertas y Mesa de Ayuda. Root ve todo; el administrador de
+  // empresa ve Resumen, Historial y Consumo de su empresa (canAccessPath filtra
+  // los submenús según ROOT_ONLY_PREFIXES / COMPANY_ADMIN_PREFIXES).
+  // ============================================================
+  {
+    label: "Centro de Control SMS",
+    icon: MessageSquareText,
+    activePrefix: "/centro-sms",
+    children: [
+      { href: "/centro-sms", label: "Resumen general" },
+      { href: "/centro-sms/historial", label: "Historial de mensajes" },
+      { href: "/centro-sms/recibidos", label: "Mensajes recibidos" },
+      { href: "/centro-sms/fallos", label: "Fallos y reintentos" },
+      { href: "/centro-sms/consumo", label: "Consumo y costos" },
+      { href: "/centro-sms/diagnostico", label: "Diagnóstico y pruebas" },
+      { href: "/centro-sms/configuracion", label: "Configuración y permisos" },
+    ],
+  },
+
+  // ============================================================
+  // FACTURACIÓN (SOL-2026-11-05-005) -- opción propia del menú lateral, con el mismo
+  // esquema que Centro de Control SMS y Administración (pedido del usuario 2026-11-05).
+  // Antes vivía dentro de Administración. Solo Root (prefijo /facturacion).
+  // ============================================================
+  {
+    label: "Facturación",
+    icon: ReceiptText,
+    activePrefix: "/facturacion",
+    children: [
+      // Propuesta aprobada 2026-11-08 (prototipo «Facturación por etapas»): las etapas viven dentro del ciclo; las
+      // pantallas de detalle (servicios, prefacturas, facturas, NC, ND, pagos, cobranza, conciliación) siguen en la
+      // portada de Facturación y se abren desde cada etapa.
+      { href: "/facturacion#ciclo", label: "Ciclo de facturación" },
+      { href: "/facturacion#notas", label: "Notas de crédito y débito" },
+      { href: "/facturacion#historial", label: "Historial del cliente" },
+      { href: "/facturacion#documentos-emitidos", label: "Documentos SII" },
+      { href: "/facturacion#cuenta-corriente", label: "Cuenta Corriente" },
+      { href: "/facturacion#reportes", label: "Reportes" },
+      // Configuración con ramas (pedido del usuario 2026-11-09): emisor y emisión, folios y catálogo.
+      { href: "/facturacion#configuracion", label: "Configuración", children: [
+        { href: "/facturacion#configuracion", label: "Emisor y emisión" },
+        { href: "/facturacion#folios", label: "Folios disponibles" },
+        { href: "/facturacion#catalogo", label: "Servicios y productos" },
+      ] },
+    ],
+  },
+
+  // ============================================================
   // ADMINISTRACIÓN -- funciones transversales de la plataforma, no
   // operación de un producto específico. Administradores/Operadores viven
   // aquí exclusivamente (única fuente de verdad, ver §7/§29 del brief);
@@ -262,9 +337,12 @@ export const navigationItems = [
   {
     label: "Administración",
     icon: Settings2,
-    activePrefix: ["/empresas", "/usuarios", "/seguridad", "/facturacion", "/contratos", "/convenios", "/modelo-gestion-modulos", "/documentos", "/mi-cuenta", "/administracion"],
+    activePrefix: ["/empresas", "/usuarios", "/seguridad", "/contratos", "/convenios", "/modelo-gestion-modulos", "/documentos", "/mi-cuenta", "/administracion"],
     children: [
       { href: "/empresas", label: "Empresas", icon: Users },
+      // «Configurar empresa» (SOL-2026-10-29-014): diagnóstico de los 7 pasos de
+      // cada cuenta; convive con «Empresas». Solo Root (prefijo /administracion).
+      { href: "/administracion/configurar-empresa", label: "Configurar empresa", icon: Compass },
       {
         href: "/usuarios",
         label: "Usuarios",
@@ -285,27 +363,17 @@ export const navigationItems = [
             { href: "/usuarios/operadores", label: "Ver y administrar operadores" },
             { href: "/usuarios/operadores/crear", label: "Crear operador" },
           ] },
+          // Inspectores On Street propios de cada empresa (SOL-2026-11-16-003).
+          { href: "/usuarios/inspectores", label: "Inspectores", activePrefix: "/usuarios/inspectores", children: [
+            { href: "/usuarios/inspectores", label: "Ver y administrar inspectores" },
+            { href: "/usuarios/inspectores/crear", label: "Crear inspector" },
+          ] },
+          // Reporte de claves de operadores (SOL-2026-11-04-004).
+          { href: "/usuarios/claves-operadores", label: "Claves de operadores", activePrefix: "/usuarios/claves-operadores" },
         ],
       },
       { href: "/seguridad", label: "Seguridad", icon: KeyRound, requiresModule: "seguridad" },
       { href: "/mi-cuenta", label: "Mi Cuenta", icon: UserCircle },
-      {
-        href: "/facturacion",
-        label: "Facturación",
-        icon: ReceiptText,
-        children: [
-          { href: "/facturacion#prefacturacion", label: "Prefacturación" },
-          { href: "/facturacion#facturas", label: "Facturas" },
-          { href: "/facturacion#notas-credito", label: "Notas de Crédito" },
-          { href: "/facturacion#notas-debito", label: "Notas de Débito" },
-          { href: "/facturacion#cuenta-corriente", label: "Cuenta Corriente" },
-          { href: "/facturacion#pagos", label: "Pagos" },
-          { href: "/facturacion#cobranza", label: "Cobranza" },
-          { href: "/facturacion#conciliacion", label: "Conciliación" },
-          { href: "/facturacion#reportes", label: "Reportes" },
-          { href: "/facturacion#configuracion", label: "Configuración" },
-        ],
-      },
       { href: "/modelo-gestion-modulos", label: "Gestión de módulos", icon: SlidersHorizontal },
       // Catálogo de códigos de Estacionamiento/Proyecto (corrección
       // funcional 2026-08-29): exclusivo de Root a nivel de API

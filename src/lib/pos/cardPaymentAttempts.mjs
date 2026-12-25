@@ -14,6 +14,8 @@
 //   idempotencyKey  clave de idempotencia de ParkFacil (la genera el POS).
 //   reference       sequenceNumber que informa TUU; no se asume único globalmente.
 
+import { storeDiscountStayColumns } from "../storeDiscounts/storeDiscountCharge.mjs";
+
 export const CARD_ATTEMPT_STATUS = Object.freeze({
   RESERVED: "RESERVED",
   SENT_TO_TUU: "SENT_TO_TUU",
@@ -125,6 +127,17 @@ export function cardAttemptBlocksStay(attempt, now = new Date()) {
   if (attempt.status !== CARD_ATTEMPT_STATUS.RESERVED) return true;
   const expires = attempt.reservationExpiresAt ? new Date(attempt.reservationExpiresAt) : null;
   return !expires || Number.isNaN(expires.getTime()) || expires.getTime() > now.getTime();
+}
+
+// Mensaje cuando un intento bloquea el ticket (SOL-2026-11-04-008). Una reserva vigente nunca abrió
+// TUU, así que no hubo cobro y se libera sola; se dice cuánto falta. Otro estado sí pudo llegar a TUU
+// y no vence: conserva el mensaje que pide resolverlo.
+export function cardAttemptBlockedMessage(attempt, fallback, now = new Date()) {
+  if (attempt?.status !== CARD_ATTEMPT_STATUS.RESERVED) return fallback;
+  const expires = new Date(attempt.reservationExpiresAt).getTime() - new Date(now).getTime();
+  if (!(expires > 0)) return fallback;
+  const minutes = Math.ceil(expires / 60000);
+  return `Hay una reserva de pago con tarjeta que no llegó a iniciarse. No se realizó ningún cobro. El ticket se libera solo en ${minutes === 1 ? "1 minuto" : `${minutes} minutos`}; vuelve a intentar entonces.`;
 }
 
 // Regularización de un resultado incierto: solo administradores (empresa o
@@ -300,6 +313,7 @@ export function paymentFromChargeSnapshot(snapshot, { paymentCode, tuu = null } 
     tax_amount: number(snapshot.taxAmount),
     total_amount: number(snapshot.totalAmount),
     payment_code: paymentCode || null,
+    ...storeDiscountStayColumns(snapshot),
   };
   if (["CREDIT", "DEBIT"].includes(tuu?.cardType)) payment.payment_card_type = tuu.cardType;
   if (/^\d{4}$/.test(String(tuu?.last4 || ""))) payment.card_last4 = String(tuu.last4);

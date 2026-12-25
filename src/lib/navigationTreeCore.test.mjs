@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { matchesActivePrefix, isItemActive, isTreeActive, activeTreeKeys, initialExpandedNodes, toggleExpandedNode, filterVisibleTree, projectSingleProductParkingNode } from "./navigationTreeCore.mjs";
+import { matchesActivePrefix, isItemActive, isTreeActive, activeTreeKeys, initialExpandedNodes, toggleExpandedNode, filterVisibleTree, projectSingleProductParkingNode, projectClientAdministrationNode } from "./navigationTreeCore.mjs";
 import { navigationItems } from "../config/navigation.js";
 
 function findByLabel(items, label) {
@@ -161,12 +161,12 @@ test("isTreeActive: Off Street y On Street son ramas independientes -- ninguna a
   assert.equal(isTreeActive("/recaudacion", onStreet), false);
 });
 
-test("Administración: Usuarios (Administradores/Operadores) vive en el árbol Administración, no duplicado en On Street", () => {
+test("Administración: Usuarios (Administradores/Operadores/Inspectores) vive en el árbol Administración, no duplicado en On Street", () => {
   const administracion = navigationItems.find((item) => item.label === "Administración");
   assert.ok(administracion);
   const usuarios = administracion.children.find((c) => c.label === "Usuarios");
   assert.ok(usuarios);
-  assert.deepEqual(usuarios.children.map((c) => c.label), ["Administradores", "Operadores"]);
+  assert.deepEqual(usuarios.children.map((c) => c.label), ["Administradores", "Operadores", "Inspectores", "Claves de operadores"]);
 });
 
 test("Dashboard General (Plataforma) es una ruta distinta del Dashboard de On Street", () => {
@@ -362,4 +362,66 @@ test("Sidebar no vuelve a filtrar los hijos por href: las carpetas de Off Street
   const visible = filterVisibleTree([offStreet], (item) => Boolean(item.href));
   const labels = visible[0].children.map((child) => child.label);
   for (const folder of ["Operación", "Estacionamientos", "Recaudación", "Tarifas"]) assert.ok(labels.includes(folder), folder);
+});
+
+test("projectClientAdministrationNode: Portal Cliente ve Administradores y Operadores a primer nivel (SOL-2026-10-29-002)", () => {
+  const items = [
+    { label: "Inicio", href: "/" },
+    { label: "Administración", children: [
+      { label: "Usuarios", href: "/usuarios", icon: "U", children: [
+        { label: "Administradores", href: "/usuarios/administradores", children: [{ label: "Crear administrador", href: "/usuarios/administradores/crear" }] },
+        { label: "Operadores", href: "/usuarios/operadores" },
+      ] },
+      { label: "Mi Cuenta", href: "/mi-cuenta" },
+    ] },
+  ];
+  const projected = projectClientAdministrationNode(items);
+  assert.deepEqual(projected.map((item) => item.label), ["Inicio", "Administradores", "Operadores", "Mi Cuenta"]);
+  assert.equal(projected[1].children[0].href, "/usuarios/administradores/crear");
+  assert.equal(projected[1].icon, "U");
+});
+
+test("projectClientAdministrationNode: contra navigationItems filtrado para un administrador de empresa", () => {
+  const visible = (item) => Boolean(item.href) && /^\/(usuarios|mi-cuenta)/.test(item.href);
+  const filtered = filterVisibleTree(navigationItems.filter((item) => item.label === "Administración"), visible);
+  const labels = projectClientAdministrationNode(filtered).map((item) => item.label);
+  assert.deepEqual(labels, ["Administradores", "Operadores", "Inspectores", "Claves de operadores", "Mi Cuenta"]);
+});
+
+test("Portal Cliente con reglas reales: Off Street, On Street o ambos ven Administradores y Operadores bajo Administración", async () => {
+  const { navigationVisibleForRole, ROLES } = await import("./auth/permissions.mjs");
+  for (const enabledProducts of [["OFF_STREET"], ["ON_STREET"], ["OFF_STREET", "ON_STREET"]]) {
+    const context = { portal: "client", role: ROLES.COMPANY_ADMIN, enabledProducts, companyId: "emp-1" };
+    const visible = (item) => navigationVisibleForRole(item, context) && !item.requiresModule;
+    const labels = projectClientAdministrationNode(projectSingleProductParkingNode(filterVisibleTree(navigationItems, visible))).map((item) => item.label);
+    assert.ok(labels.includes("Administradores") && labels.includes("Operadores"), `${enabledProducts}: ${labels}`);
+    assert.ok(!labels.includes("Administración") && !labels.includes("Usuarios") && !labels.includes("Empresas"), `${enabledProducts}: ${labels}`);
+  }
+});
+
+// SOL-2026-11-04-004: el menú lateral solo muestra las etiquetas de sectionDefinitions, así que un
+// ítem de primer nivel del Portal Cliente que falte en esa lista queda invisible aunque tenga permiso.
+test("el menú lateral del administrador incluye «Claves de operadores» en su sección", async () => {
+  const { navigationVisibleForRole, ROLES } = await import("./auth/permissions.mjs");
+  const source = await readFile(new URL("../components/layout/Sidebar.js", import.meta.url), "utf8");
+  const context = { portal: "client", role: ROLES.COMPANY_ADMIN, enabledProducts: ["OFF_STREET"], companyId: "emp-1" };
+  const visible = (item) => navigationVisibleForRole(item, context) && !item.requiresModule;
+  const labels = projectClientAdministrationNode(filterVisibleTree(navigationItems.filter((item) => item.label === "Administración"), visible)).map((item) => item.label);
+  assert.ok(labels.includes("Claves de operadores"));
+  assert.match(source, /id: "administracion"[\s\S]*?labels: \[[^\]]*"Claves de operadores"/);
+  // Lo mismo para Convenios (SOL-2026-11-04-005).
+  assert.ok(labels.includes("Convenios"));
+  assert.match(source, /id: "administracion"[\s\S]*?labels: \[[^\]]*"Convenios"/);
+});
+
+// SOL-2026-11-04-007: Fotografía de patente, en Off Street, solo administrador y Off Street contratado.
+test("«Fotografía de patente» está en Off Street → Estacionamientos para el administrador, no para el operador", async () => {
+  const { canAccessPath, ROLES } = await import("./auth/permissions.mjs");
+  const offStreet = navigationItems.flatMap((item) => [item, ...(item.children || [])]).find((item) => item.label === "Off Street");
+  const estacionamientos = offStreet.children.find((item) => item.label === "Estacionamientos");
+  assert.ok(estacionamientos.children.some((item) => item.href === "/fotografia-patente"));
+  const path = "/fotografia-patente";
+  assert.equal(canAccessPath({ portal: "client", role: ROLES.COMPANY_ADMIN, enabledProducts: ["OFF_STREET"], companyId: "e" }, path), true);
+  assert.equal(canAccessPath({ portal: "client", role: ROLES.COMPANY_ADMIN, enabledProducts: ["ON_STREET"], companyId: "e" }, path), false);
+  assert.equal(canAccessPath({ portal: "client", role: ROLES.OPERATOR, enabledProducts: ["OFF_STREET"], companyId: "e" }, path), false);
 });

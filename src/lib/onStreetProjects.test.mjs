@@ -42,13 +42,12 @@ test("Navegación: 'Proyectos On Street' conserva activePrefix hacia las rutas l
   assert.deepEqual(proyectos.activePrefix, ["/on-street-qr/proyectos", "/on-street-qr/ubicaciones", "/on-street-qr/crear"]);
 });
 
-// Áreas/Calles/Tramos (/on-street-qr/areas|calles|tramos) ya estaban en
-// ROOT_ONLY_PREFIXES ANTES de esta corrección (permissions.mjs: "crean
-// estructura compartida entre empresas... reservados a Root") -- esta
-// corrección UX no cambia esa regla, solo agrega el acceso directo del menú
-// que ya faltaba. Por eso "Estructura" debe verse para Root y NO para
-// company_admin, exactamente como ya ocurría con esas rutas por deep link.
-test("Navegación: 'Estructura' (Áreas/Calles/Tramos) es visible para Root y NO para company_admin -- respeta el ROOT_ONLY_PREFIXES ya existente, no se cambió RBAC", () => {
+// SOL-2026-11-28-001: Áreas/Calles/Tramos (listados, fichas y creación) ya no
+// son exclusivas de Root. Antes ROOT_ONLY_PREFIXES bloqueaba los prefijos
+// completos y el administrador de empresa recibía «Acceso denegado» desde la
+// pestaña Estructura de su propio Proyecto. El servidor filtra por empresa,
+// así que "Estructura" se ve para Root y para company_admin con On Street.
+test("Navegación: 'Estructura' (Áreas/Calles/Tramos) es visible para Root y para company_admin con On Street", () => {
   const root = visibleOnStreetChildren(ROLES.PLATFORM_ADMIN, "root");
   const estructura = root.find((c) => c.label === "Estructura");
   assert.ok(estructura, "'Estructura' debe existir para Root");
@@ -56,7 +55,9 @@ test("Navegación: 'Estructura' (Áreas/Calles/Tramos) es visible para Root y NO
   assert.deepEqual(estructura.children.map((c) => c.href), ["/on-street-qr/areas", "/on-street-qr/calles", "/on-street-qr/tramos"]);
 
   const companyAdmin = visibleOnStreetChildren(ROLES.COMPANY_ADMIN, "client");
-  assert.equal(companyAdmin.some((c) => c.label === "Estructura"), false, "company_admin no debe ver 'Estructura' -- Áreas/Calles/Tramos siguen reservadas a Root");
+  const estructuraCliente = companyAdmin.find((c) => c.label === "Estructura");
+  assert.ok(estructuraCliente, "company_admin debe ver 'Estructura' (listados y fichas de su empresa)");
+  assert.deepEqual(estructuraCliente.children.map((c) => c.href), ["/on-street-qr/areas", "/on-street-qr/calles", "/on-street-qr/tramos"]);
 });
 
 // "Reportes" pasó a ser un nodo con hijos (2026-08-30): antes era un ítem

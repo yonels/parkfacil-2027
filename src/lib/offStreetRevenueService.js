@@ -12,6 +12,7 @@ import {
 } from "./pos/activityReportCore.mjs";
 import {
   buildDailyRevenueSeries,
+  monthDateRange,
   operationalTodayIso,
   summarizeCashDifferences,
   summarizeRevenueRows,
@@ -20,9 +21,10 @@ import {
 } from "./offStreetRevenueCore.mjs";
 import { readCardTypedQuery, matchesRevenueMethod } from "./paymentCardType.mjs";
 import { AuthorizationError } from "./auth/contextCore.mjs";
+import { storeDiscountsByStay, storeDiscountTotalsByShift } from "./storeDiscounts/storeDiscountTotals.mjs";
 import { couponTotalsByShift } from "./cupones/couponReportsCore.mjs";
 
-const stayFields = "id,code,license_plate,parking_id,status,exit_at,exit_operator_id,exit_operator_name,payment_method,payment_code,total_amount,payment_shift_id,coupon_id,coupon_code,discount_amount";
+const stayFields = "id,code,license_plate,parking_id,status,exit_at,exit_operator_id,exit_operator_name,payment_method,payment_code,total_amount,released_payment_authorization_id,released_plate_authorization_id,payment_shift_id,coupon_id,coupon_code,discount_amount";
 const closureFields = "id,shift_id,folio,parking_id,parking_name,company_name,operator_id,operator_name,shift_date,actual_start_at,actual_close_at,paid_vehicles_count,cancelled_vehicles_count,pending_vehicles_count,cash_amount,card_amount,payments_snapshot,collected_amount,declared_cash_amount,cash_difference,difference_observation,closure_status,confirmed_by,confirmed_at";
 
 // Auditoría previa (§11/§12): un .limit(1000)/.limit(20000) simple es un
@@ -182,7 +184,9 @@ export async function searchRevenueTransactions(db, scopedParkings, options = {}
     shiftLabelById = new Map((shifts || []).map((shift) => [shift.id, shift.shift_date ? `Turno ${shift.shift_date}` : ""]));
   }
 
+  const storeDiscountByStay = await storeDiscountsByStay(db, pageRows);
   const rows = pageRows.map((stay) => toRevenueTransactionRow(stay, {
+    storeDiscount: storeDiscountByStay.get(stay.id) || null,
     parkingName: nameById.get(stay.parking_id) || "",
     companyName: companyNameById.get(stay.parking_id) || "",
     // FK real (payment_shift_id), nunca heurística por fecha+operador (§9).
@@ -243,6 +247,22 @@ export async function getRevenueOverview(db, scopedParkings, options = {}) {
   };
 }
 
+// Total recaudado del mes (SOL-2026-12-24-005) para el encabezado de
+// Reportes Off Street › Recaudación: misma consulta que el detalle
+// (fetchExactPaidStays: PAID, solo Off Street del scope, día operacional
+// Chile), acotada a empresa/estacionamiento y al mes completo. Medio de pago,
+// operador y búsqueda no se aplican: es el total del mes, no del filtro.
+export async function getMonthlyRevenueTotal(db, scopedParkings, options = {}) {
+  const { month, dateFrom, dateTo } = monthDateRange(options.month, options.now instanceof Date ? options.now : new Date());
+  const parkings = offStreetParkings(scopedParkings);
+  const { queryParkingIds } = resolveQueryParkingIds(parkings, { parkingId: options.parkingId, companyId: options.companyId });
+  const rows = queryParkingIds.length
+    ? await fetchExactPaidStays(db, queryParkingIds, { paymentMethod: null, operatorId: null, query: null, dateFrom, dateTo })
+    : [];
+  const summary = summarizeRevenueRows(rows);
+  return { month, dateFrom, dateTo, totalAmount: summary.totalAmount, count: summary.count };
+}
+
 // Cierres de caja reales (§5/§8): shift_closures, acotado a estacionamientos
 // OFF_STREET del scope -- nunca un cierre On Street ni de otro tenant. Solo
 // reproyecta la fila ya calculada por close_operator_shift (toRevenueClosureRow),
@@ -282,9 +302,11 @@ export async function searchRevenueClosures(db, scopedParkings, options = {}) {
     if (error) throw error;
     for (const [shiftId, totals] of couponTotalsByShift(data || [])) couponTotals.set(shiftId, totals);
   }
+  const storeTotals = await storeDiscountTotalsByShift(db, shiftIds);
   const rows = pageRows.map((row) => {
     const totals = couponTotals.get(row.shift_id);
-    return toRevenueClosureRow({ ...row, coupon_count: totals?.couponCount || 0, coupon_discount_amount: totals?.couponDiscountAmount || 0 });
+    const stores = storeTotals.get(row.shift_id);
+    return toRevenueClosureRow({ ...row, coupon_count: totals?.couponCount || 0, coupon_discount_amount: totals?.couponDiscountAmount || 0, store_discount_count: stores?.count || 0, store_discount_amount: stores?.discountAmount || 0 });
   });
 
   return { rows, total: exactRows.length, page: safePage, pageSize: all ? rows.length : safeSize };

@@ -267,6 +267,11 @@ export function getMonedaLabel(moneda) {
   return moneda;
 }
 
+// Los planes comerciales se expresan en valores netos: el IVA se agrega al facturar.
+export function formatNetoIva(value, currency) {
+  return `${formatCurrency(value, currency)} + IVA`;
+}
+
 export function formatCurrency(value, currency) {
   const normalized = Number(value);
 
@@ -279,6 +284,12 @@ export function formatCurrency(value, currency) {
   }
 
   return `UF ${normalized.toLocaleString("es-CL")}`;
+}
+
+// Cargos fijos de cada mes de un plan real: tarifa mensual + soporte. La
+// implementación es pago único y los cargos por uso dependen del consumo.
+export function getPlanTotalMensual(tarifa) {
+  return Number(tarifa?.monthlyFee || 0) + Number(tarifa?.supportFee || 0);
 }
 
 export function getPlanTotalReferencial(tarifa) {

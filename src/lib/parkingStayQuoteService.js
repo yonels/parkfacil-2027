@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { quoteBlockedMessage } from "./pos/quoteBlockedMessage.mjs";
 
 import { resolveStayQuoteAvailability, splitChileTaxFromTotal } from "./dataEntry.mjs";
 import { calculateScheduledParkingCharge, selectStayRate } from "./parkingRates.mjs";
@@ -9,6 +10,7 @@ import { signWebpayQuoteEvidence } from "./webpayQuoteEvidence.mjs";
 import { quoteUncoveredIntervals } from "./releasedPayment/releasedChargeCore.mjs";
 import { releasedStayCoverage } from "./releasedPayment/releasedStayCore.mjs";
 import { parseCouponInput } from "./cupones/couponInput.mjs";
+import { loadStoreDiscount, storeDiscountAmount, storeDiscountFromSnapshot, storeDiscountSnapshotFields } from "./storeDiscounts/storeDiscountCharge.mjs";
 
 const POS_QUOTE_TTL_SECONDS = 120;
 const POS_QUOTE_TTL_MS = POS_QUOTE_TTL_SECONDS * 1000;
@@ -47,7 +49,15 @@ export function snapshotHasChargeBreakdown(snapshot) {
 // inserción; al guardarse en jsonb (pos_card_payment_attempts.charge_snapshot) las
 // claves se reordenan y la firma dejaba de verificar. V2 se sigue verificando
 // tal como llega (cálculos emitidos antes de este cambio).
+// Locatario (SOL-2026-11-12-001): se firma al final y solo si viene. Agregarlo,
+// quitarlo o cambiar su % invalida la firma; los demás cálculos se firman igual que antes.
 function canonicalizePosQuoteSnapshot(snapshot) {
+  const base = canonicalizePosQuoteSnapshotBase(snapshot);
+  const store = storeDiscountFromSnapshot(snapshot);
+  return store ? `${base}|STORE_DISCOUNT|${String(store.id).toLowerCase()}|${textHex(store.name)}|${textHex(store.category)}|${store.percent}` : base;
+}
+
+function canonicalizePosQuoteSnapshotBase(snapshot) {
   const v1 = canonicalizePosQuoteSnapshotV1(snapshot);
   if (snapshot.version === "POS_STAY_QUOTE_V3") return `POS_STAY_QUOTE_V3|${v1}|${textHex(stableJsonStringify(snapshot.chargeBreakdown ?? null))}`;
   if (snapshot.version !== "POS_STAY_QUOTE_V2") return v1;
@@ -122,6 +132,7 @@ export function buildPosQuoteSnapshot({ stay, quote, calculatedAt = new Date() }
     couponCode: quote?.coupon?.code || null,
     couponBenefitType: quote?.coupon?.benefitType || null,
     couponBenefitValue: Number.isFinite(Number(quote?.coupon?.value)) ? Number(quote.coupon.value) : null,
+    ...storeDiscountSnapshotFields(quote?.storeDiscount),
     ...(chargeBreakdown ? { chargeBreakdown } : {}),
   };
 
@@ -183,6 +194,9 @@ export async function quoteParkingStay(db, stay, options = {}) {
   if (!parking) throw new Error("PARKING_NOT_FOUND");
 
   const coupon = await getCoupon(db, couponToken, parking.company_id);
+  // Un solo descuento por salida: cupón o locatario.
+  if (coupon && options.storeId) throw new Error("DISCOUNT_NOT_COMBINABLE");
+  const storeDiscount = await loadStoreDiscount(db, options.storeId, stay.parking_id, now);
   const effectiveRate = coupon?.benefit_type === "FREE_MINUTES"
     ? { ...rate, freePeriodSeconds: Number(rate.freePeriodSeconds || 0) + Number(coupon.benefit_value) * 60 }
     : rate;
@@ -208,6 +222,8 @@ export async function quoteParkingStay(db, stay, options = {}) {
     discount = Math.min(subtotal, Number(coupon.benefit_value));
   }
 
+  if (storeDiscount) discount = storeDiscountAmount(subtotal, storeDiscount.percent);
+
   const amounts = splitChileTaxFromTotal(Math.max(0, subtotal - discount));
 
   return {
@@ -229,6 +245,7 @@ export async function quoteParkingStay(db, stay, options = {}) {
         value: Number(coupon.benefit_value),
       }
       : null,
+    storeDiscount,
   };
 }
 
@@ -251,7 +268,7 @@ export async function quoteReleasedParkingStay(db, stay, releasedSnapshot, optio
   if (!coverage.uncovered.length) {
     return { blocked: false, net: 0, tax: 0, total: 0, taxRate: 0.19, subtotal: 0, discount: 0, elapsedSeconds: coverage.elapsedSeconds, elapsedMinutes, rate: null, charge: null, coupon: null, breakdown: null, released: { ...released, intervals: [] } };
   }
-  const rate = await getActiveRate(db, stay.parking_id, now);
+  const rate = await getStayRate(db, stay, now);
   if (!rate) return { blocked: true, reason: "ACTIVE_RATE_NOT_FOUND", elapsedSeconds: coverage.elapsedSeconds, elapsedMinutes, released };
   let holidays = [];
   if (rate.timeBandsEnabled) {
@@ -281,9 +298,15 @@ export async function quoteReleasedParkingStay(db, stay, releasedSnapshot, optio
 }
 
 // Snapshot de Pago liberado de una estadía (null si no es liberada).
+// Modelo cliente (SOL-2026-10-28-003): released_plate_snapshot. Sin esa
+// migración (columna inexistente) se lee solo el modelo anterior.
+const PLATE_COLUMNS_MISSING = new Set(["42703", "PGRST204"]);
+
 export async function loadReleasedStaySnapshot(db, stayId) {
-  const { data, error } = await db.from("parking_stays").select("released_payment_authorization_id,released_payment_snapshot").eq("id", stayId).maybeSingle();
+  let { data, error } = await db.from("parking_stays").select("released_payment_authorization_id,released_payment_snapshot,released_plate_authorization_id,released_plate_snapshot").eq("id", stayId).maybeSingle();
+  if (error && PLATE_COLUMNS_MISSING.has(error.code)) ({ data, error } = await db.from("parking_stays").select("released_payment_authorization_id,released_payment_snapshot").eq("id", stayId).maybeSingle());
   if (error) throw error;
+  if (data?.released_plate_authorization_id) return data.released_plate_snapshot;
   return data?.released_payment_authorization_id ? data.released_payment_snapshot : null;
 }
 
@@ -292,7 +315,11 @@ export async function loadReleasedStaySnapshot(db, stayId) {
 export async function loadOpenReleasedSnapshots(db, parkingId) {
   const { data, error } = await db.from("parking_stays").select("id,released_payment_snapshot").eq("parking_id", parkingId).eq("status", "OPEN").not("released_payment_authorization_id", "is", null);
   if (error) throw error;
-  return new Map((data || []).map((row) => [row.id, row.released_payment_snapshot]));
+  const snapshots = new Map((data || []).map((row) => [row.id, row.released_payment_snapshot]));
+  const plates = await db.from("parking_stays").select("id,released_plate_snapshot").eq("parking_id", parkingId).eq("status", "OPEN").not("released_plate_authorization_id", "is", null);
+  if (plates.error && !PLATE_COLUMNS_MISSING.has(plates.error.code)) throw plates.error;
+  for (const row of plates.data || []) snapshots.set(row.id, row.released_plate_snapshot);
+  return snapshots;
 }
 
 function resolveBillableMinutes(quote) {
@@ -331,6 +358,7 @@ export function toPagueAquiQuote({ stay, parkingName, quote, calculatedAt = new 
     status: payable ? "QUOTE_READY" : "QUOTE_BLOCKED",
     payable,
     blockedReason: payable ? null : mapBlockedReason(quote?.reason),
+    blockedMessage: payable ? null : quoteBlockedMessage({ reason: quote?.reason, rateName: quote?.rate?.name || stay.rate_name || null, charge: quote?.charge }),
     // Pago liberado: minutos cubiertos y cobrables (solo estadías liberadas).
     released: quote?.released ? { coveredMinutes: quote.released.coveredMinutes, chargeableMinutes: quote.released.chargeableMinutes } : null,
     frozenAt: quote?.charge?.frozenAt || null,
@@ -382,10 +410,10 @@ export async function quoteParkingStayById(db, stayId, options = {}) {
     publicQuote.snapshot = buildPosQuoteSnapshot({ stay, quote, calculatedAt });
   }
 
-  // Cotización Webpay (Pague Aquí): nunca con cupón. El cupón solo existe en el cálculo
+  // Cotización Webpay (Pague Aquí): nunca con cupón ni locatario. El cupón solo existe en el cálculo
   // del POS (SOL-2026-10-19-002), que no usa quoteId, y un descuento que cubre todo
   // dejaba el total en $0, que create_webpay_stay_quote rechaza (INVALID_QUOTE_BREAKDOWN).
-  if (publicQuote.payable && !quote.coupon && process.env.WEBPAY_QUOTE_HMAC_SECRET) {
+  if (publicQuote.payable && !quote.coupon && !quote.storeDiscount && process.env.WEBPAY_QUOTE_HMAC_SECRET) {
     const evidence = signWebpayQuoteEvidence({
       stayId: stay.id,
       stayUpdatedAt: stay.updated_at,

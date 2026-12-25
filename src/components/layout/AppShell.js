@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import MobileNavigation from "@/components/layout/MobileNavigation";
+import PortalSidebar from "@/components/layout/PortalSidebar";
 import Sidebar from "@/components/layout/Sidebar";
 import Topbar from "@/components/layout/Topbar";
 import { getSupabaseBrowserClient } from "@/lib/supabaseBrowser";
@@ -47,8 +48,16 @@ function getUserContext(context) {
     enabledProducts: context.enabledProducts || [],
     // Módulo Cupones de la empresa (SOL-2026-10-19-002): menú vía canAccessPath.
     couponModuleStatus: context.couponModuleStatus,
+    companyLegalName: context.companyIdentity?.legalName || context.membership?.company?.business_name || context.membership?.company?.trade_name || "",
+    companyRut: context.companyIdentity?.rut || "",
   };
 }
+
+const PORTALS_WITH_NEW_MENU = ["client", "root"];
+
+// AppShell se vuelve a montar en cada página. La última sesión de estos portales evita
+// que su menú parpadee entre páginas; se revalida siempre y se borra si deja de ser válida.
+let lastPortalSession = null;
 
 export default function AppShell({
   children,
@@ -69,18 +78,22 @@ export default function AppShell({
 
   const [collapsed, setCollapsed] =
     useState(false);
+  const [clientMenuOpen, setClientMenuOpen] =
+    useState(false);
   const [
     clientContext,
     setClientContext,
-  ] = useState(null);
+  ] = useState(lastPortalSession?.clientContext ?? null);
   const [
     userContext,
     setUserContext,
-  ] = useState(null);
+  ] = useState(lastPortalSession?.userContext ?? null);
   const [
     sessionResolved,
     setSessionResolved,
-  ] = useState(false);
+  ] = useState(Boolean(lastPortalSession));
+
+  const usesPortalMenu = PORTALS_WITH_NEW_MENU.includes(userContext?.portal);
 
   const showClientContextBanner =
     pathname === "/modelo-gestion-modulos";
@@ -132,13 +145,16 @@ export default function AppShell({
           if (!response.ok) throw new Error("SESSION_INVALID");
           const payload = await response.json();
           const context = payload.data;
-          setUserContext(getUserContext(context));
+          const nextUserContext = getUserContext(context);
+          setUserContext(nextUserContext);
           const company = context.membership?.company;
-          setClientContext(company ? {
+          const nextClientContext = company ? {
             name: company.trade_name || company.business_name,
             email: resolveDisplayEmail(context.email),
             modules: [],
-          } : null);
+          } : null;
+          setClientContext(nextClientContext);
+          lastPortalSession = PORTALS_WITH_NEW_MENU.includes(nextUserContext.portal) ? { userContext: nextUserContext, clientContext: nextClientContext } : null;
           setSessionResolved(true);
         })
         .catch(() => {
@@ -146,7 +162,9 @@ export default function AppShell({
             return;
           }
 
+          lastPortalSession = null;
           setUserContext(null);
+          setClientContext(null);
           setSessionResolved(true);
         });
 
@@ -159,6 +177,7 @@ export default function AppShell({
               return;
             }
             if (event === "SIGNED_OUT") {
+              lastPortalSession = null;
               setUserContext(null);
               setClientContext(null);
               setSessionResolved(true);
@@ -189,19 +208,37 @@ export default function AppShell({
     <div className="min-h-screen bg-slate-50 text-slate-800">
       <div className="flex min-h-screen flex-col lg:flex-row">
         <div className="print:hidden">
-          <Sidebar
-            collapsed={collapsed}
-            onToggle={() =>
-              setCollapsed(
-                (value) => !value
-              )
-            }
-            onHomeNavigate={() =>
-              setCollapsed(true)
-            }
-            clientContext={clientContext}
-            userContext={userContext}
-          />
+          {usesPortalMenu ? (
+            <PortalSidebar
+              mobileOpen={clientMenuOpen}
+              onMobileOpenChange={setClientMenuOpen}
+              collapsed={collapsed}
+              onToggle={() =>
+                setCollapsed(
+                  (value) => !value
+                )
+              }
+              clientContext={clientContext}
+              userContext={userContext}
+            />
+          ) : !sessionResolved ? (
+            // Aún no se sabe el portal: evita mostrar por un instante el menú equivocado.
+            <div className="hidden h-screen w-[300px] shrink-0 lg:block" aria-hidden="true" />
+          ) : (
+            <Sidebar
+              collapsed={collapsed}
+              onToggle={() =>
+                setCollapsed(
+                  (value) => !value
+                )
+              }
+              onHomeNavigate={() =>
+                setCollapsed(true)
+              }
+              clientContext={clientContext}
+              userContext={userContext}
+            />
+          )}
         </div>
 
         <div className="flex min-h-screen min-w-0 flex-1 flex-col">
@@ -209,7 +246,9 @@ export default function AppShell({
             <Topbar
               title={title}
               description={description}
-              onMenuClick={() => {}}
+              onMenuClick={() => {
+                if (usesPortalMenu) setClientMenuOpen(true);
+              }}
               clientContext={clientContext}
               userContext={userContext}
               sessionResolved={sessionResolved}
@@ -264,7 +303,7 @@ export default function AppShell({
 
           <main className="min-w-0 flex-1 overflow-x-hidden px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
             <div className="mx-auto w-full max-w-7xl space-y-6">
-              {compactMobileHeader ? null : (
+              {compactMobileHeader || usesPortalMenu ? null : (
                 <MobileNavigation
                   onNavigate={() => {}}
                   clientContext={clientContext}

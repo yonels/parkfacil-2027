@@ -5,6 +5,9 @@ import { PERMISSIONS, ROLES } from "@/lib/auth/permissions.mjs";
 import { getSupabaseAdminClient } from "@/lib/supabaseServer";
 import { listAuthorizedUsers } from "@/lib/usersRepository";
 import { buildUserProfileUpdate } from "@/lib/userProfileUpdateCore.mjs";
+import { canSetDirectPassword } from "@/lib/userCredentialCore.mjs";
+import { buscarUsuarioPorEmail } from "@/lib/passwordRecoveryCore.mjs";
+import { extractDisplayUsername } from "@/lib/auth/accessUsernameDomain.mjs";
 
 function respuestaDetalle(result, id, context) {
   const user = result.data.find((item) => item.id === id) || null;
@@ -17,7 +20,7 @@ function respuestaDetalle(result, id, context) {
       parkings,
       availableParkings: user ? result.parkings.filter((item) => item.empresaId === user.empresaId) : [],
       canManageCredentials: [ROLES.PLATFORM_ADMIN, ROLES.COMPANY_ADMIN].includes(context.role),
-      canSetDirectPassword: context.role === ROLES.PLATFORM_ADMIN && context.portal === "root",
+      canSetDirectPassword: canSetDirectPassword(context, user?.perfilPrincipal),
     },
   }, { headers: { "Cache-Control": "no-store" } });
 }
@@ -89,11 +92,25 @@ export async function PATCH(request, { params }) {
   if (Object.prototype.hasOwnProperty.call(payload, "parkingIds") && !Array.isArray(payload.parkingIds)) {
     errors.push("La asignación de estacionamientos no es válida.");
   }
+  // El inspector no tiene estacionamientos asignados: su alcance es todo el
+  // On Street de su empresa (SOL-2026-11-16-003).
+  if (member.role === ROLES.INSPECTOR && parkingIds?.length) {
+    errors.push("Los inspectores no tienen estacionamientos asignados: fiscalizan todo el On Street de su empresa.");
+  }
   if (errors.length) {
     return NextResponse.json({ error: errors[0], details: errors, code: "VALIDATION_ERROR" }, { status: 400 });
   }
   if (!Object.keys(memberUpdate).length && phone === undefined && email === undefined && parkingIds === undefined) {
     return NextResponse.json({ error: "No hay cambios para guardar.", code: "NO_CHANGES" }, { status: 400 });
+  }
+
+  // Usuario de acceso repetido: Supabase Auth responde un 500 vacío, así que
+  // se verifica antes de guardar nada (SOL-2026-10-29-012).
+  if (email !== undefined) {
+    const existente = await buscarUsuarioPorEmail(db, email);
+    if (existente && existente.id !== id) {
+      return NextResponse.json({ error: `El usuario de acceso «${extractDisplayUsername(email)}» ya lo usa otra persona. Elige otro.`, code: "EMAIL_ALREADY_EXISTS" }, { status: 409 });
+    }
   }
 
   if (parkingIds !== undefined) {
@@ -172,4 +189,63 @@ export async function PATCH(request, { params }) {
 
   const result = await listAuthorizedUsers(db, authorization.context);
   return respuestaDetalle(result, id, authorization.context);
+}
+
+// Eliminar un inspector (SOL-2026-11-16-003, decisión P3): solo si nunca
+// registró fiscalizaciones. Si tiene, se rechaza con 409 y se pide
+// desactivarlo, para no perder la trazabilidad de las multas
+// (on_street_inspections.inspector_user_id es ON DELETE RESTRICT). Por ahora
+// solo aplica a inspectores; administradores y operadores se desactivan.
+export async function DELETE(request, { params }) {
+  const authorization = await authorizeApiRequest(request);
+  if (authorization.response) return authorization.response;
+  try {
+    requirePermission(authorization.context, PERMISSIONS.USERS_MANAGE);
+  } catch (error) {
+    return authorizationErrorResponse(request, error, authorization.context);
+  }
+
+  const { id } = await params;
+  const db = getSupabaseAdminClient();
+  const { data: member, error: memberError } = await db
+    .from("company_members")
+    .select("user_id,company_id,role")
+    .eq("user_id", id)
+    .maybeSingle();
+  if (memberError || !member) {
+    return NextResponse.json({ error: "No se encontró el usuario solicitado.", code: "USER_NOT_FOUND" }, { status: 404 });
+  }
+  try {
+    requireCompanyResource(authorization.context, member.company_id);
+  } catch (error) {
+    return authorizationErrorResponse(request, error, authorization.context);
+  }
+  if (member.role !== ROLES.INSPECTOR) {
+    return NextResponse.json({ error: "Solo se pueden eliminar inspectores. Los demás usuarios se desactivan.", code: "ROLE_NOT_SUPPORTED" }, { status: 400 });
+  }
+  if (id === authorization.context.userId) {
+    return NextResponse.json({ error: "No puedes eliminar tu propia cuenta.", code: "SELF_DELETE" }, { status: 400 });
+  }
+
+  const inspections = await db.from("on_street_inspections").select("id", { count: "exact", head: true }).eq("inspector_user_id", id);
+  if (inspections.error) {
+    console.error("[users:delete:inspections]", inspections.error);
+    return NextResponse.json({ error: "No fue posible revisar las fiscalizaciones del inspector.", code: "INSPECTIONS_READ_FAILED" }, { status: 500 });
+  }
+  if ((inspections.count || 0) > 0) {
+    return NextResponse.json({
+      error: `Este inspector tiene ${inspections.count} fiscalización(es) registrada(s). Desactívalo en vez de eliminarlo para conservar el historial.`,
+      code: "INSPECTOR_HAS_INSPECTIONS",
+      inspections: inspections.count,
+    }, { status: 409 });
+  }
+
+  // Borrar el usuario de Auth elimina también su fila de company_members
+  // (ON DELETE CASCADE).
+  const removed = await db.auth.admin.deleteUser(id);
+  if (removed.error) {
+    console.error("[users:delete:auth]", removed.error);
+    return NextResponse.json({ error: "No fue posible eliminar el inspector.", code: "USER_DELETE_FAILED" }, { status: 500 });
+  }
+  return NextResponse.json({ data: { id, deleted: true } });
 }

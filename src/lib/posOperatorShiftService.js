@@ -1,5 +1,6 @@
 import "server-only";
 import { listPendingUnpaidStaysForShift } from "./parkingDebtsRepository.js";
+import { storeDiscountTotalsForShift } from "./storeDiscounts/storeDiscountTotals.mjs";
 import { classifyPosShift } from "./posOperatorShiftCore.mjs";
 
 const shiftFields = "id,operator_id,parking_id,assignment_id,sector_id,street_id,shift_date,scheduled_start,scheduled_end,opened_at,closed_at,status,opened_by,closed_by,device_id,notes";
@@ -134,6 +135,8 @@ export async function loadOperatorShiftPreview(db, shift) {
     cancelledAmount: 0,
     netAmount: rows.reduce((sum, row) => sum + Number(row.total_amount || 0), 0),
     paymentsSnapshot: rows.map((row) => ({ stayId: row.id, plate: row.license_plate, ticket: row.code, exitAt: row.exit_at, paymentMethod: row.payment_method, amount: Number(row.total_amount || 0), operatorId: row.exit_operator_id })),
+    // Descuentos por locatario del turno (SOL-2026-11-12-001): informativo, ya restado de los cobros.
+    storeDiscounts: await storeDiscountTotalsForShift(db, shift.id),
     pendingVehiclesCount: (pending.data || []).length,
     pendingVehicles: (pending.data || []).map((row) => ({ stayId: row.id, plate: row.license_plate, ticket: row.code, entryAt: row.entry_at })),
     // Se retiraron sin pagar (SOL-2026-10-08-003): no son ingreso; su monto se
@@ -142,6 +145,11 @@ export async function loadOperatorShiftPreview(db, shift) {
     unpaidExitsAmountSoFar: unpaidPending.reduce((sum, row) => sum + Number(row.amountSoFar || 0), 0),
     unpaidExits: unpaidPending,
   };
+}
+
+// El cierre guardado no incluye los descuentos por locatario: se leen de los pagos del turno.
+async function withStoreDiscounts(db, closure) {
+  return closure ? { ...closure, storeDiscounts: await storeDiscountTotalsForShift(db, closure.shiftId) } : null;
 }
 
 export async function closePosOperatorShift(db, { shiftId, actor, notes, declaredCashAmount, differenceObservation }) {
@@ -155,11 +163,11 @@ export async function closePosOperatorShift(db, { shiftId, actor, notes, declare
     p_difference_observation: differenceObservation || "",
   });
   if (error) throw error;
-  return mapOperatorClosure(Array.isArray(data) ? data[0] : data);
+  return withStoreDiscounts(db, mapOperatorClosure(Array.isArray(data) ? data[0] : data));
 }
 
 export async function getOperatorClosureByShift(db, shiftId) {
   const { data, error } = await db.from("shift_closures").select("*").eq("shift_id", shiftId).maybeSingle();
   if (error) throw error;
-  return mapOperatorClosure(data);
+  return withStoreDiscounts(db, mapOperatorClosure(data));
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { posCardPaymentsEnabled } from "@/lib/pos/cardPaymentsAvailability.mjs";
 import { couponsActiveForParking } from "@/lib/cupones/couponModuleServer";
+import { storeDiscountsEnabled } from "@/lib/storeDiscounts/storeDiscountCharge.mjs";
 import { authorizeOperationRequest, operationAuthorizationError, posOperationActor, posParkingSelectionRequiredResponse, resolvePosOperationalParking } from "@/lib/auth/operationAuthorization";
 import { PERMISSIONS } from "@/lib/auth/permissions.mjs";
 import { POS_PARKING_RESOLUTION } from "@/lib/pos/posParkingResolution.mjs";
@@ -9,6 +10,7 @@ import { getPlatePhotoSettings } from "@/lib/offStreet/offStreetPlatePhotoSettin
 import { resolvePlatePhotoStatus } from "@/lib/offStreet/offStreetPlatePhoto.mjs";
 import { configuredParkingCapacity } from "@/lib/pos/homeVehicles.mjs";
 import { loadStreetLocationData, streetLocationPosView } from "@/lib/offStreet/streetLocationServer";
+import { isParkingActive, PARKING_NOT_ACTIVE } from "@/lib/parkingActiveGuard.mjs";
 
 const PLATE_PHOTO_DISABLED = { plateMode: "DISABLED", printOnTicket: false, gpsMode: "DISABLED" };
 
@@ -29,6 +31,10 @@ export async function GET(request) {
     const parking = resolved.parking;
     if (!parking) {
       return fail("El usuario no tiene un estacionamiento autorizado.", 404);
+    }
+    // Sin esto la lista quedaba vacía en silencio (SOL-2026-10-29-016).
+    if (!isParkingActive(parking)) {
+      return NextResponse.json({ error: PARKING_NOT_ACTIVE.message, code: PARKING_NOT_ACTIVE.code }, { status: 409 });
     }
 
     // platePhotoSettings: el POS carga su estado desde esta ruta; sin este
@@ -77,6 +83,11 @@ export async function GET(request) {
         // Cupones (SOL-2026-10-19-002): APLICAR CUPÓN solo donde están habilitados.
         // + módulo activo de la empresa (SOL-2026-10-19-002, etapa C).
         couponsEnabled: await couponsActiveForParking(authorization.db, parking.id),
+        // Descuentos por locatario (SOL-2026-11-12-001): ante un error (o sin la migración) no se ofrecen y el cobro normal sigue.
+        storeDiscountsEnabled: await storeDiscountsEnabled(authorization.db, parking.id).catch((error) => {
+          console.error("[pos:stays] store discounts", { parkingId: parking.id, code: error?.code || null });
+          return false;
+        }),
         streetLocation: streetData ? streetLocationPosView(streetData, authorization.context.userId) : { enabled: false, segments: [], defaultSegmentId: null },
       },
     });
