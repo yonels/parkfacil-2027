@@ -127,6 +127,8 @@ export function buildPosQuoteSnapshot({ stay, quote, calculatedAt = new Date() }
     totalAmount: Number(quote?.total || 0),
     rateName: quote?.rate?.name || stay.rate_name || null,
     billingMode: quote?.rate?.billingMode || stay.billing_mode || null,
+    // Solo para el comprobante: no se firma ni interviene en el cobro.
+    ...(Number(quote?.rate?.minuteAmount) > 0 ? { rateMinuteAmount: Number(quote.rate.minuteAmount) } : {}),
     currency: quote?.rate?.currency || "CLP",
     couponId: quote?.coupon?.id || null,
     couponCode: quote?.coupon?.code || null,

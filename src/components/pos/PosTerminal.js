@@ -31,7 +31,7 @@ import PosStreetLocationPicker, { defaultStreetSegmentId } from "@/components/po
 import QrTicketScanner from "@/components/pos/QrTicketScanner";
 import { ChargeBreakdownList, ClosedUnpaidExitsSummary, DebtNoticeBanner, UnpaidExitAction, UnpaidExitsReview } from "@/components/pos/PosUnpaidExit";
 import { summarizeChargeBreakdown } from "@/lib/parkingTimeBands.mjs";
-import { RELEASED_EXIT_PAYMENT_METHOD, receiptChargeLines, receiptExitInstant, receiptRateDescription, releasedExitReceiptQuote, releasedReceiptDetail, releasedReceiptRateDescription } from "@/lib/pos/paymentReceiptCore.mjs";
+import { RELEASED_EXIT_PAYMENT_METHOD, receiptChargeLines, receiptExitInstant, receiptMinutePrices, receiptRateDescription, releasedExitReceiptQuote, releasedReceiptDetail, releasedReceiptRateDescription } from "@/lib/pos/paymentReceiptCore.mjs";
 import { QR_EXIT_STATUS, qrExitMessage, resolveStayFromQr, searchActiveStays } from "@/lib/pos/qrExitCore.mjs";
 import { hasNativeQrScanner, scanQrWithNativeScanner } from "@/lib/pos/nativeQrScanner.mjs";
 import { couponTokenForRequest, isCouponQrPayload } from "@/lib/cupones/couponInput.mjs";
@@ -164,6 +164,8 @@ function buildPaymentReceiptPayload(stay, quote, parkingResponse, paymentMethod 
   const header = ticketHeaderData(parkingResponse, stay, false);
   // Pago liberado: tiempo liberado sin costo en Tarifa y en el detalle (solo estadías liberadas).
   const released = releasedReceiptDetail(quote?.snapshot?.chargeBreakdown, stay?.entry_at, quote?.elapsedMinutes);
+  // Tarifa simple: su precio por minuto viaja en el cálculo (no tiene desglose por franja horaria).
+  const rate = { billingMode: quote?.snapshot?.billingMode, minuteAmount: quote?.snapshot?.rateMinuteAmount };
 
   const payload = {
     type: "PAYMENT_RECEIPT",
@@ -185,7 +187,7 @@ function buildPaymentReceiptPayload(stay, quote, parkingResponse, paymentMethod 
     // SOL-2026-10-08-003: con franjas horarias se agrega un resumen del
     // desglose en la misma línea "Tarifa" (el formato impreso es fijo en la APK).
     // «Tarifa: Azul 2026 · $20 por minuto efectivo» (SOL-2026-10-18-001).
-    rateDescription: receiptRateDescription(quote?.rate?.name || stay?.rate_name, quote?.snapshot?.chargeBreakdown, summarizeChargeBreakdown(quote?.snapshot?.chargeBreakdown)),
+    rateDescription: receiptRateDescription(quote?.rate?.name || stay?.rate_name, quote?.snapshot?.chargeBreakdown, summarizeChargeBreakdown(quote?.snapshot?.chargeBreakdown), rate),
     // Detalle por franja horaria (APK con soporte de chargeLines; las anteriores lo ignoran).
     chargeLines: receiptChargeLines(quote?.snapshot?.chargeBreakdown),
     // Cupón aplicado (SOL-2026-10-19-002; APK 0.5.3+, las anteriores lo ignoran).
@@ -205,7 +207,7 @@ function buildPaymentReceiptPayload(stay, quote, parkingResponse, paymentMethod 
   // Locatario (SOL-2026-11-12-001): líneas propias desde la APK 0.5.13; en las anteriores, la línea Tarifa.
   const storeDiscount = storeDiscountViewFromQuote(quote);
   payload.storeDiscount = receiptStoreDiscount(payload.rateDescription, storeDiscount);
-  payload.rateDescription = receiptRateWithStoreDiscount(quote?.rate?.name || stay?.rate_name, payload.rateDescription, storeDiscount);
+  payload.rateDescription = receiptRateWithStoreDiscount(quote?.rate?.name || stay?.rate_name, payload.rateDescription, storeDiscount, released ? "" : receiptMinutePrices(quote?.snapshot?.chargeBreakdown, rate));
   // Con boleta emitida, Neto/IVA son los de la boleta (mismo total).
   if (boleta?.status === "ISSUED" && Number(boleta.totalAmount) === payload.amount && Number.isFinite(Number(boleta.netAmount))) {
     payload.netAmount = Number(boleta.netAmount);

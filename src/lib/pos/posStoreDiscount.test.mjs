@@ -55,3 +55,16 @@ test("el POS envía solo el id del locatario y comparte el candado de PAGAR con 
   assert.match(source, /startsWith\("STORE_DISCOUNT_"\)/);
   assert.match(source, /detailStoreVisible = storeDiscountsEnabled && hasPayableQuote && !quote\?\.released/);
 });
+
+test("comprobante: con descuento se conserva el valor por minuto y el punto de miles (AAAA-99, 2026-12-25)", () => {
+  const view = { name: "Restaurante", percent: 50, subtotal: 6510, discount: 3255 };
+  assert.equal(receiptRateWithStoreDiscount("Diurno", "Diurno · $30 por minuto efectivo", view, "$30"), "Diurno · $30/min · Desc. Restaurante 50% -$3.255");
+  for (const name of ["Restaurante Los Tres Hermanos de la Costa Azul", "X".repeat(80)]) {
+    for (const prices of ["$30", "$35, $25 y $20", "$1.035, $1.025 y $1.020"]) {
+      const text = receiptRateWithStoreDiscount("Tarifa general 2026", `Tarifa general 2026 · ${prices} por minuto efectivo`, { ...view, name }, prices);
+      assert.ok(text.length <= 60, text);
+      assert.ok(text.startsWith(`${prices}/min`), text);
+      assert.ok(text.endsWith("50% -$3.255"), text);
+    }
+  }
+});

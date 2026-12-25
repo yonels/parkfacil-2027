@@ -199,3 +199,14 @@ test("V3: la firma sigue verificando aunque el desglose cambie el orden de sus c
 test("stableJsonStringify ordena claves en todos los niveles", () => {
   assert.equal(stableJsonStringify({ b: 1, a: { d: [ { y: 2, x: 1 } ], c: null } }), '{"a":{"c":null,"d":[{"x":1,"y":2}]},"b":1}');
 });
+
+test("el valor por minuto viaja para el comprobante sin alterar la firma del cobro", () => {
+  const stay = { id: "s1", code: "ING-1", parking_id: "p1", updated_at: "2026-12-25T14:40:00Z" };
+  const rate = { id: "r1", updatedAt: "2026-12-18T00:00:00Z", name: "Diurno", billingMode: "EFFECTIVE_MINUTE" };
+  const build = (extra) => buildPosQuoteSnapshot({ stay, quote: { rate: { ...rate, ...extra }, elapsedMinutes: 217, subtotal: 6510, discount: 3255, net: 2735, tax: 520, total: 3255 }, calculatedAt: new Date("2026-12-25T18:17:00Z") });
+  const withPrice = build({ minuteAmount: 30 });
+  assert.equal(withPrice.rateMinuteAmount, 30);
+  assert.equal("rateMinuteAmount" in build({ minuteAmount: null }), false);
+  assert.equal(withPrice.signature, build({}).signature);
+  assert.equal(verifyPosQuoteSnapshot(withPrice, withPrice.signature, TEST_POS_QUOTE_HMAC_SECRET), true);
+});
