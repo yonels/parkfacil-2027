@@ -26,7 +26,7 @@ import { abandonNativeTuuAttempt, ackNativeTuuResult, planNativeTuuSync, readNat
 import { TuuPendingPaymentCard, TuuPendingPaymentsAlert, TuuPendingPaymentsBanner } from "@/components/pos/PosTuuPendingPayments";
 import PlatePhotoCapture from "@/components/pos/PlatePhotoCapture";
 import PosStorePicker from "@/components/pos/PosStorePicker";
-import { receiptRateWithStoreDiscount, storeDiscountViewFromQuote } from "@/lib/pos/posStoreDiscount.mjs";
+import { receiptRateWithStoreDiscount, receiptStoreDiscount, storeDiscountViewFromQuote } from "@/lib/pos/posStoreDiscount.mjs";
 import PosStreetLocationPicker, { defaultStreetSegmentId } from "@/components/pos/PosStreetLocationPicker";
 import QrTicketScanner from "@/components/pos/QrTicketScanner";
 import { ChargeBreakdownList, ClosedUnpaidExitsSummary, DebtNoticeBanner, UnpaidExitAction, UnpaidExitsReview } from "@/components/pos/PosUnpaidExit";
@@ -202,8 +202,10 @@ function buildPaymentReceiptPayload(stay, quote, parkingResponse, paymentMethod 
     payload.rateDescription = releasedReceiptRateDescription(quote?.rate?.name || stay?.rate_name, released);
     payload.chargeLines = released.chargeLines;
   }
-  // Locatario (SOL-2026-11-12-001): en la línea Tarifa, la única que la APK actual permite.
-  payload.rateDescription = receiptRateWithStoreDiscount(quote?.rate?.name || stay?.rate_name, payload.rateDescription, storeDiscountViewFromQuote(quote));
+  // Locatario (SOL-2026-11-12-001): líneas propias desde la APK 0.5.13; en las anteriores, la línea Tarifa.
+  const storeDiscount = storeDiscountViewFromQuote(quote);
+  payload.storeDiscount = receiptStoreDiscount(payload.rateDescription, storeDiscount);
+  payload.rateDescription = receiptRateWithStoreDiscount(quote?.rate?.name || stay?.rate_name, payload.rateDescription, storeDiscount);
   // Con boleta emitida, Neto/IVA son los de la boleta (mismo total).
   if (boleta?.status === "ISSUED" && Number(boleta.totalAmount) === payload.amount && Number.isFinite(Number(boleta.netAmount))) {
     payload.netAmount = Number(boleta.netAmount);
@@ -295,6 +297,8 @@ function buildShiftClosureReceiptPayload(closure, parking, operatorName, operato
     declaredCashAmount: closure.declaredCashAmount,
     cashDifference: closure.cashDifference,
     differenceObservation: closure.differenceObservation,
+    // Descuentos por locatario (APK 0.5.13+; las anteriores lo ignoran).
+    storeDiscounts: closure.storeDiscounts || null,
     pendingVehiclesCount: closure.pendingVehiclesCount,
     pendingVehicles: Array.isArray(closure.pendingVehiclesSnapshot) ? closure.pendingVehiclesSnapshot : [],
     closureId: String(closure.id || "").trim(),
