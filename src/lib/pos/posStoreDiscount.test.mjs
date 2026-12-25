@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { isZeroTotalCouponCharge } from "./posCoupon.mjs";
-import { filterPosStores, receiptRateWithStoreDiscount, storeDiscountViewFromQuote } from "./posStoreDiscount.mjs";
+import { filterPosStores, receiptRateWithStoreDiscount, receiptStoreDiscount, storeDiscountViewFromQuote } from "./posStoreDiscount.mjs";
 
 const snapshot = { storeDiscountId: "s1", storeDiscountName: "Café Ñandú", storeDiscountPercent: 15, subtotalAmount: 1995, discountAmount: 299, totalAmount: 1696 };
 
@@ -29,6 +29,17 @@ test("comprobante: el descuento va en la línea Tarifa, cabe en 60 y conserva % 
   }
   assert.equal(receiptRateWithStoreDiscount("Azul", "Azul · $20", null), "Azul · $20");
   assert.equal(receiptRateWithStoreDiscount("Azul", "Azul · $20", { ...view, percent: 0, discount: 0 }), "Azul · $20");
+});
+
+test("comprobante con APK 0.5.13+: datos por separado y la tarifa sin el descuento", () => {
+  const view = storeDiscountViewFromQuote({ snapshot });
+  assert.deepEqual(receiptStoreDiscount("Azul", view), { name: "Café Ñandú", percent: 15, subtotalAmount: 1995, discountAmount: 299, rateDescription: "Azul" });
+  assert.equal(receiptStoreDiscount("Azul", { ...view, percent: 0, discount: 0 }), null);
+  assert.equal(receiptStoreDiscount("Azul", null), null);
+  const source = readFileSync(new URL("../../components/pos/PosTerminal.js", import.meta.url), "utf8");
+  // La tarifa limpia se toma antes de agregarle el descuento.
+  assert.ok(source.indexOf("payload.storeDiscount = receiptStoreDiscount") < source.indexOf("payload.rateDescription = receiptRateWithStoreDiscount"));
+  assert.match(source, /storeDiscounts: closure\.storeDiscounts \|\| null/);
 });
 
 test("total $0 por el locatario: salida sin cargo, nunca tarjeta", () => {
