@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { toOperationalDateTimeParts } from "../dataEntry.mjs";
 import { readFileSync } from "node:fs";
-import { RECEIPT_RATE_MAX_LENGTH, receiptChargeLines, receiptExitInstant, receiptRateDescription, releasedExitReceiptQuote, releasedReceiptDetail, releasedReceiptRateDescription } from "./paymentReceiptCore.mjs";
+import { RECEIPT_RATE_MAX_LENGTH, receiptChargeLines, receiptExitInstant, receiptMinutePrices, receiptRateDescription, releasedExitReceiptQuote, releasedReceiptDetail, releasedReceiptRateDescription } from "./paymentReceiptCore.mjs";
 
 // Caso real de QA (AAAA-95, 2026-10-18): cálculo de cobro 21:11, pago confirmado 21:12:14.
 const stay = { entry_at: "2026-10-18T17:23:06.310Z", exit_at: "2026-10-19T00:12:14.707Z" };
@@ -180,4 +180,12 @@ test("salida liberada a $0: el POS imprime tras registrar y una falla no repite 
   assert.match(body, /RELEASED_EXIT_PAYMENT_METHOD/);
   assert.match(body, /setPaymentStep\("PRINT_PROMPT"\)/);
   assert.match(source, /Salida registrada sin cobro\. No fue posible imprimir el comprobante\./);
+});
+
+test("tarifa simple por minuto: la línea Tarifa muestra su valor; Tramo vencido y liberadas no", () => {
+  const rate = { billingMode: "EFFECTIVE_MINUTE", minuteAmount: 30 };
+  assert.equal(receiptRateDescription("Diurno", null, "", rate), "Diurno · $30 por minuto efectivo");
+  assert.equal(receiptRateDescription("Diurno", null, "", { billingMode: "EXPIRED_BLOCK", minuteAmount: null }), "Diurno");
+  assert.equal(receiptMinutePrices(aaaa11, rate), "");
+  assert.equal(receiptMinutePrices(null, { ...rate, minuteAmount: 1030 }), "$1.030");
 });
